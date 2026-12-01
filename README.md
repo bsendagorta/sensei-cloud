@@ -56,9 +56,18 @@ En **Equipo → +** escribe su nombre, **su email**, su oposición y elige las p
 
 Strava solo permite mostrar los datos de un usuario a ese mismo usuario: por eso el entrenador no los ve.
 
+## Entrar y conectar
+
+- **Entrar con Google** (Gmail) o con un enlace al email. Mientras la app de Google esté en modo «Prueba», solo entran los Gmail añadidos como usuarios de prueba en Google Cloud (proyecto «Sensei» → Google Auth Platform → Público).
+- **Strava**: cada deportista lo conecta en **Perfil → Conexiones**. La función de servidor `supabase/functions/strava` guarda los tokens (nunca llegan al navegador), trae sus actividades y las empareja con Garmin por la hora de inicio (±3 min). Secretos en Supabase: `STRAVA_CLIENT_ID` y `STRAVA_CLIENT_SECRET`. La función va con `verify_jwt = false` porque la vuelta de Strava llega sin sesión; comprueba ella misma quién llama.
+- **Garmin**: por ahora llega desde la sincronización del Mac. Garmin no tiene conexión abierta: conectarlo desde la app exige que Garmin apruebe Sensei en su programa para desarrolladores.
+
+## Qué ve el entrenador
+
+En **Equipo**, cada deportista muestra su estado de hoy (reloj) y su carga de la semana. Al abrir su ficha, el entrenador ve lo mismo que él: estado de hoy (VFC, pulso, sueño, Body Battery), silueta de fatiga por músculo (mismo modelo que Sensei 2.5), carga semanal, últimas sesiones, planificación, **Previsión** (nota al examen, en qué se basa y cuánto ha acertado en el pasado) y controles. Si el admin también es deportista, **Mi entreno** abre su propia ficha en vista de deportista.
+
 ## Fases
 
-1. **Hecha** · Cuentas y roles, equipo, ficha por deportista (Hoy, calendario, controles, pruebas), calendario del equipo, instalación en iPhone y modo de prueba.
-2. **Siguiente** · El mismo motor de previsión que Sensei 2.5 (aprende de cada control, series de entreno, músculos) y sincronización con la app del Mac: sube tus controles, sesiones y datos de Garmin a tu ficha y baja lo que planifiques desde el móvil.
-3. Garmin por deportista: cada uno conecta su cuenta desde su perfil; un proceso programado baja sus actividades, series, tramos, sueño y VFC.
-4. Strava por deportista (conexión oficial OAuth), visible solo para él.
+1. **Hecha** · Cuentas y roles, equipo, ficha por deportista (Hoy, previsión, calendario, controles, pruebas), calendario del equipo, instalación en iPhone y modo de prueba.
+2. **Hecha en parte** · Entrar con Google, Strava por deportista, ficha completa para el entrenador y previsión comprobable. **Falta**: el motor completo de Sensei 2.5 (curvas de 30 s, series, contexto) y la sincronización automática con la app del Mac.
+3. Garmin por deportista desde la app (requiere aprobación de Garmin).

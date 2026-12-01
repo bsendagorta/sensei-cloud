@@ -1,0 +1,4 @@
+# Configuración de las funciones de Sensei (se despliegan desde el panel de Supabase o con la CLI).
+[functions.strava]
+# La vuelta de Strava llega sin sesión de Supabase: la función comprueba ella misma quién llama.
+verify_jwt = false
