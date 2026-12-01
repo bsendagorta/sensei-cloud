@@ -303,3 +303,15 @@ function enduranceConclusions(G, legs, weeksLeft) {
   }
   return out;
 }
+
+// Comprobación con controles reales de carrera (p. ej. el 1500 m de AENA): con lo que sabía el día anterior a cada control,
+// qué tiempo daban sus entrenos del reloj (exponente de fatiga y corrección de series aprendidos solo con datos previos).
+export function runChecks(acts, controls, testKey = 'endurance', D = 1500) {
+  const E = efforts(acts).filter((e) => e.sport === 'run');
+  return controls.filter((c) => c.test_key === testKey && !c.estimated).map((c) => {
+    const before = E.filter((e) => e.date < c.date);
+    const K = learnK(before.filter((e) => e.src !== 'serie'), 'run', c.date), RF = learnRepFactor(before, 'run', K.k, c.date);
+    const l = levelAt(before, 'run', D, K.k, addDays(c.date, -1), 42, RF.f);
+    return l ? { date: c.date, pred: l.eq, actual: Number(c.value), err: (l.eq - Number(c.value)) / Number(c.value), k: K, rep: RF, from: l.from } : null;
+  }).filter(Boolean);
+}

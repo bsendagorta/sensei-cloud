@@ -1,5 +1,5 @@
 import { connect } from './data.js';
-import { TEMPLATES, SESSION_TYPES, nota, fmtValue, parseValue, days, addDays, monday, todayISO, level, gapText, summary, validateSession, lowerIsBetter, backtest, readiness, weekly, GOALS, goalOf, endurance, hms, paceTxt, SPORT } from './core.js';
+import { TEMPLATES, SESSION_TYPES, nota, fmtValue, parseValue, days, addDays, monday, todayISO, level, gapText, summary, validateSession, lowerIsBetter, backtest, readiness, weekly, GOALS, goalOf, endurance, hms, paceTxt, SPORT, runChecks } from './core.js';
 import { conoceReady, conoceModel } from './engine.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -240,6 +240,7 @@ function planContext(a, D) {
     musculos_cargados: ms ? Object.entries(ms).filter(([, v]) => v.level === 'over' || v.level === 'loaded').map(([k, v]) => `${k}: ${v.level === 'over' ? 'sobrecarga' : 'cargado'} (${n1(v.ratio)}×)`) : [] };
   if (D.m) {
     c.pruebas = Object.values(D.m.tests).map((t) => ({ prueba: t.name, nota_hoy: t.now != null ? Math.round(Math.min(10, t.now) * 10) / 10 : null, nota_examen: t.exam != null ? Math.round(Math.min(10, t.exam) * 10) / 10 : null, marca_hoy: t.est ? fmtValue(D.tests.find((x) => x.key === t.id) ?? { unit: t.unit }, t.est.value) : null, meta_10: fmtValue(D.tests.find((x) => x.key === t.id) ?? { unit: t.unit }, t.max), tendencia_semanal: t.est?.slope ?? null, tendencia_firme: !!t.est?.firm, evidencias: t.est?.n ?? 0, ritmo_10: t.proj?.onTrack ?? null }));
+    c.comprobacion_1500_con_entrenos = runChecks(D.acts, D.controls).map((x) => ({ fecha: x.date, predicho: hms(x.pred), hecho: hms(x.actual), error_pct: Math.round(x.err * 1000) / 10 }));
     c.acierto = D.m.checks.slice(-6).map((x) => ({ prueba: D.m.tests[x.test].name, fecha: x.date, previsto: x.pred, hecho: x.actual }));
     const R = D.m.ridge; c.contexto_aprendido = R?.active ? R.effects.filter((f) => Math.abs(f.delta) >= 1).map((f) => `${f.label}: ${f.delta > 0 ? '+' : ''}${Math.round(f.delta)} %`) : `aún aprendiendo (${D.m.counts.runs + D.m.counts.strength} sesiones medidas)`;
   } else if (D.end) {
@@ -269,7 +270,12 @@ function conoceView(a, D) {
   const R = m.ridge, fs = (R?.active ? R.effects.filter((f) => Math.abs(f.delta) >= 1) : m.factors.all).filter((f) => f.delta !== null && Math.abs(f.delta) >= (R?.active ? 1 : 2));
   const help = fs.filter((f) => f.delta > 0).sort((x, y) => y.delta - x.delta).slice(0, 4), hurt = fs.filter((f) => f.delta < 0).sort((x, y) => x.delta - y.delta).slice(0, 4);
   const chip = (f, good) => `<li class="${good ? 'up' : 'down'}"><b>${good ? '▲' : '▼'} ${esc(f.label)}</b> <span class="muted">${n1(Math.abs(f.delta), 0)} %${R?.active ? '' : ' · indicio'}</span></li>`;
+  const rc = runChecks(D.acts, D.controls);
+  const rcHtml = rc.length ? `<section class="card learn"><h2>Comprobación con tus controles de 1500 m</h2><p>Con solo lo que había antes de cada control, tus entrenos del reloj predecían este tiempo. Así se comprueba que el aprendizaje funciona con datos reales, no con supuestos.</p>
+    <table class="bt"><thead><tr><th>Control</th><th>Predicho</th><th>Hiciste</th><th>Error</th></tr></thead><tbody>${rc.map((c) => `<tr><td>${dShort(c.date)}</td><td>${hms(c.pred)}</td><td>${hms(c.actual)}</td><td class="${Math.abs(c.err) <= 0.03 ? 'ok' : 'no'}">${c.err > 0 ? '+' : ''}${n1(c.err * 100)} %</td></tr>`).join('')}</tbody></table>
+    <p class="foot">Último: exponente de fatiga ${rc.at(-1).k.k.toLocaleString('es-ES', { maximumFractionDigits: 3 })}${rc.at(-1).k.learned ? ' (aprendido)' : ' (general)'} · las series se corrigen ×${rc.at(-1).rep.f.toLocaleString('es-ES', { maximumFractionDigits: 3 })}${rc.at(-1).rep.learned ? ` (aprendido de ${rc.at(-1).rep.n} comparaciones)` : ' (por defecto)'} · base: ${(rc.at(-1).from.d / 1000).toLocaleString('es-ES', { maximumFractionDigits: 2 })} km en ${hms(rc.at(-1).from.t)} del ${dShort(rc.at(-1).from.date)}.</p></section>` : '';
   return `<section class="hero card"><div><p class="muted">Previsión al examen${a.exam_date ? ` · faltan ${days(D.now, a.exam_date)} días` : ''}</p><b class="huge">${h?.exam != null ? n1(h.exam) : '—'}</b><p class="muted">nota media prevista · hoy ${h?.now != null ? n1(h.now) : '—'}</p></div></section>
+  ${rcHtml}
   <section class="card learn"><h2>Cómo aprende Sensei</h2>
    <p>Tu nivel de cada prueba es una media ponderada de tus evidencias: controles (lo que más pesa), equivalencias y series cortas de entreno, con más peso a lo reciente. Aprende tu curva en 30 s de tus parciales y cuánto pesan las series según lo que han acertado. Hacia el examen solo cuenta la mitad de una tendencia medida, y un control real manda sobre todo lo demás.</p>
    <div class="learn-nums"><div><span>Comprobaciones</span><b>${m.checks.length}</b><small>previsto frente a hecho</small></div><div><span>Peso de las series</span><b>${n1(m.weights.seriesW)}</b><small>${m.weights.learned ? `aprendido en ${m.weights.n} comprobaciones` : `por defecto (aprende con 3; llevas ${m.weights.n})`}</small></div><div><span>Sesiones analizadas</span><b>${m.counts.runs + m.counts.strength}</b><small>${m.counts.runs} de carrera · ${m.counts.strength} de fuerza</small></div></div>
