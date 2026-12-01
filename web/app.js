@@ -86,7 +86,7 @@ async function render() {
   else if (v === 'profile') body = viewProfile();
   app().innerHTML = `<main class="screen">${body}</main>${tabs()}`;
   bind();
-  if (v === 'profile') stravaBox();
+  if (v === 'profile') { stravaBox(); garminBox(); }
 }
 
 function bind() {
@@ -213,7 +213,7 @@ function conoceView(a, D) {
    <div class="learn-nums"><div><span>Comprobaciones</span><b>${m.checks.length}</b><small>previsto frente a hecho</small></div><div><span>Peso de las series</span><b>${n1(m.weights.seriesW)}</b><small>${m.weights.learned ? `aprendido en ${m.weights.n} comprobaciones` : `por defecto (aprende con 3; llevas ${m.weights.n})`}</small></div><div><span>Sesiones analizadas</span><b>${m.counts.runs + m.counts.strength}</b><small>${m.counts.runs} de carrera · ${m.counts.strength} de fuerza</small></div></div>
    ${checks.length ? `<details><summary>¿Acierta? Últimas comprobaciones</summary><table class="bt"><thead><tr><th>Prueba</th><th>Preveía</th><th>Hiciste</th><th>Error</th></tr></thead><tbody>${checks.map((c) => { const t = m.tests[c.test]; const better = t.max > t.min ? c.err > 0 : c.err < 0; return `<tr><td>${esc(t.name)} · ${dShort(c.date)}</td><td>${esc(fmt(c.test, c.pred))}</td><td>${esc(fmt(c.test, c.actual))}</td><td class="${Math.abs(c.err) <= 0.03 ? 'ok' : better ? 'up' : 'no'}">${n1(Math.abs(c.err) * 100)} % ${better ? 'mejor' : 'peor'}</td></tr>`; }).join('')}</tbody></table></details>` : ''}
   </section>
-  ${help.length || hurt.length ? `<section class="card learn"><h2>Lo que he aprendido de ti</h2><ul class="factors">${help.map((f) => chip(f, true)).join('')}${hurt.map((f) => chip(f, false)).join('')}</ul><p class="foot">Cómo rindes en series y controles según el contexto (sueño, VFC, doble sesión, piernas los días antes…). ${R?.active ? 'Patrones con datos suficientes.' : 'Con pocos datos: tómalo como indicio.'}</p></section>` : ''}
+  ${!R?.active ? `<section class="card learn"><h2>Lo que he aprendido de ti</h2><p class="muted">Todavía aprendiendo: con ${m.counts.runs + m.counts.strength} sesiones medidas (series y controles) las diferencias por sueño, VFC o doble sesión aún no son fiables${R?.need ? `; hacen falta ${R.need}` : ''}. Se mostrarán aquí cuando lo sean.</p></section>` : help.length || hurt.length ? `<section class="card learn"><h2>Lo que he aprendido de ti</h2><ul class="factors">${help.map((f) => chip(f, true)).join('')}${hurt.map((f) => chip(f, false)).join('')}</ul><p class="foot">Cómo rindes en series y controles según el contexto (sueño, VFC, doble sesión, piernas los días antes…). ${R?.active ? 'Patrones con datos suficientes.' : 'Con pocos datos: tómalo como indicio.'}</p></section>` : ''}
   <section class="pv-grid">${ts.map(card).join('')}</section>`;
 }
 
@@ -301,8 +301,8 @@ function viewProfile() {
   const conn = !self ? '' : `<h2 class="sec">Conexiones</h2>
   <section class="card conn" id="conn-strava"><div class="c-top"><span class="c-logo strava">S</span><div class="grow"><b>Strava</b><p class="muted" id="strava-st">Comprobando…</p></div></div><div class="row c-act" id="strava-act"></div>
    <p class="foot">Tus actividades de Strava solo las ves tú; tu entrenador no (lo exige Strava). Se emparejan con las de Garmin por la hora de inicio.</p></section>
-  <section class="card conn"><div class="c-top"><span class="c-logo garmin">G</span><div class="grow"><b>Garmin Connect</b><p class="muted">Se actualiza desde Sensei en tu Mac (sincronización de Garmin). Tu entrenador ve tus actividades y tu recuperación.</p></div></div>
-   <p class="foot">Garmin no tiene una conexión abierta como Strava: para conectarlo desde aquí hace falta que Garmin apruebe Sensei en su programa para desarrolladores.</p></section>`;
+  <section class="card conn" id="conn-garmin"><div class="c-top"><span class="c-logo garmin">G</span><div class="grow"><b>Garmin Connect</b><p class="muted" id="garmin-st">Comprobando…</p></div></div><div id="garmin-act"></div>
+   <p class="foot">Tus datos de Garmin (actividades, sueño, VFC) los ves tú y tu entrenador. Se descargan cada hora en la nube.</p></section>`;
   const ios = /iPhone|iPad/.test(navigator.userAgent), standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   return `<header class="top"><h1>Perfil</h1></header><section class="card"><p><b>${esc(me.name)}</b></p><p class="muted">${esc(me.email)} · ${me.role === 'admin' ? 'Entrenador (admin)' : 'Deportista'}</p></section>
   ${conn}
@@ -329,6 +329,25 @@ async function stravaBox() {
     }
     await stravaBox();
   })));
+}
+
+// Garmin no tiene conexión abierta para particulares: el deportista escribe su email y contraseña de Garmin; el servidor
+// los guarda cifrados, la primera sincronización los cambia por un token de sesión y borra la contraseña.
+async function garminBox() {
+  const self = athletes.find((a) => a.user_id === me.id), st = $('#garmin-st'), act = $('#garmin-act'); if (!self || !st) return;
+  let g; try { g = await db.garmin('status', self.id); } catch (e) { st.textContent = e.message; return; }
+  const when = g.last_sync ? new Date(g.last_sync).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : null;
+  st.textContent = !g.connected ? 'Sin conectar' : g.status === 'ok' ? `Conectado (${g.email}) · última sincronización ${when}` : g.status === 'error' ? `Hay que volver a conectar: ${g.message}` : `${g.email ? g.email + ' · ' : ''}${g.message ?? 'Conectando…'}`;
+  const form = `<form class="g-form" id="g-form" autocomplete="on"><input type="email" name="username" id="g-email" placeholder="Email de Garmin Connect" autocomplete="username" required><input type="password" id="g-pass" placeholder="Contraseña de Garmin Connect" autocomplete="current-password" required>
+    <p class="foot">Se guardan cifrados y solo se usan una vez, para obtener el permiso de lectura de tus datos: después la contraseña se borra. Si tienes la verificación en dos pasos de Garmin activada, no funcionará. Es una conexión no oficial: Garmin podría cortarla.</p>
+    <button class="btn primary" type="submit">Conectar Garmin</button></form>`;
+  act.innerHTML = !g.connected || g.status === 'error' ? form : `<div class="row c-act"><button class="btn danger-t" id="g-off">Desconectar</button></div>`;
+  $('#g-form')?.addEventListener('submit', (e) => { e.preventDefault(); guard(async () => { const r = await db.garmin('save', self.id, { email: $('#g-email').value.trim(), password: $('#g-pass').value }); toast(r.message ?? 'Guardado'); await garminBox(); }); });
+  $('#g-off')?.addEventListener('click', () => guard(async () => {
+    if (!confirm('¿Desconectar Garmin? Sensei dejará de recibir tus datos.')) return;
+    const del = confirm('¿Borrar también de Sensei tus actividades y datos de bienestar de Garmin ya guardados? (Aceptar = borrar, Cancelar = conservarlos). No se puede deshacer.');
+    await db.garmin('disconnect', self.id, { delete_data: del }); toast('Garmin desconectado'); await garminBox();
+  }));
 }
 
 // ── Diálogos ──

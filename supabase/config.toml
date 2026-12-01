@@ -2,3 +2,6 @@
 [functions.strava]
 # La vuelta de Strava llega sin sesión de Supabase: la función comprueba ella misma quién llama.
 verify_jwt = false
+
+[functions.garmin]
+verify_jwt = false

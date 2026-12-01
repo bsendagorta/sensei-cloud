@@ -1,0 +1,23 @@
+name: Sincronizar Garmin
+# Cada hora descarga Garmin Connect de cada deportista conectado y lo sube a Supabase.
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+concurrency: { group: garmin, cancel-in-progress: false }
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12', cache: pip, cache-dependency-path: garmin_cloud/requirements.txt }
+      - run: pip install -r garmin_cloud/requirements.txt
+      - name: Sincronizar
+        env:
+          SUPABASE_URL: https://ggctkyurplhhehewzwyp.supabase.co
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          if [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then echo "Falta el secreto SUPABASE_SERVICE_ROLE_KEY en GitHub."; exit 0; fi
+          python garmin_cloud/sync.py

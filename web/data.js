@@ -47,10 +47,12 @@ async function cloud() {
     async deleteSession(id) { ok(await sb.from('sessions').delete().eq('id', id)); },
     async wellness(aid, from) { return ok(await sb.from('garmin_wellness').select('*').eq('athlete_id', aid).gte('date', from).order('date')); },
     // Strava: lo gestiona la función del servidor «strava» (los tokens nunca llegan al navegador).
-    async strava(action, aid, extra = {}) {
+    async strava(action, aid, extra = {}) { return this.fn('strava', action, aid, extra); },
+    async garmin(action, aid, extra = {}) { return this.fn('garmin', action, aid, extra); },
+    async fn(name, action, aid, extra = {}) {
       const tok = (await sb.auth.getSession()).data.session?.access_token;
-      const r = await fetch(`${CONFIG.supabaseUrl}/functions/v1/strava?action=${action}`, { method: 'POST', headers: { Authorization: `Bearer ${tok}`, apikey: CONFIG.supabaseAnonKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ athlete_id: aid, ...extra }) });
-      const j = await r.json().catch(() => ({})); if (!r.ok || j.error) throw Error(j.error || `Error ${r.status} al hablar con Strava.`); return j;
+      const r = await fetch(`${CONFIG.supabaseUrl}/functions/v1/${name}?action=${action}`, { method: 'POST', headers: { Authorization: `Bearer ${tok}`, apikey: CONFIG.supabaseAnonKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ athlete_id: aid, ...extra }) });
+      const j = await r.json().catch(() => ({})); if (!r.ok || j.error) throw Error(j.error || `Error ${r.status} del servidor.`); return j;
     },
     async garminActivities(aid, from) { return ok(await sb.from('garmin_activities').select('date,data').eq('athlete_id', aid).gte('date', from).order('date')).map((r) => ({ ...r.data, date: r.date })); },
     async garminActivity(aid, id) { return ok(await sb.from('garmin_activities').select('data').eq('athlete_id', aid).eq('id', id).maybeSingle())?.data ?? null; },
@@ -115,6 +117,7 @@ function demo() {
     async review() { return {}; },
     async seedTests() {},
     async strava() { throw Error('Strava solo funciona con la nube configurada.'); },
+    async garmin() { throw Error('Garmin solo funciona con la nube configurada.'); },
     reset() { localStorage.removeItem(KEY); },
   };
 }
