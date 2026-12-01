@@ -17,11 +17,11 @@ const addDays = (d: string, n: number) => { const t = new Date(d + 'T12:00:00Z')
 const r1 = (x: unknown) => (typeof x === 'number' && isFinite(x) ? Math.round(x * 10) / 10 : null);
 
 const SYSTEM = `Eres el asistente del entrenador en Sensei, una app de preparación física (oposiciones de bombero y pruebas de resistencia).
-Propones UNA semana de entrenamiento para un deportista concreto. El entrenador la revisa antes de aplicarla.
+Propones el entrenamiento de un deportista concreto para el intervalo de fechas indicado (de unos días a 4 semanas). El entrenador la revisa antes de aplicarla.
 Reglas:
 - Básate solo en los datos que recibes: nivel, objetivo, días disponibles, recuperación (VFC, sueño, Body Battery), fatiga por músculo, carga semanal reciente, lo que ha aprendido el motor (nivel por prueba, tendencias, puntos débiles, qué contexto le ayuda o le penaliza) y sus mejores actividades del reloj.
 - No supongas mejoras que no estén demostradas. Si faltan datos, dilo en el resumen y propón cómo medirlos (un control o un test) en vez de inventar.
-- Respeta los días disponibles: como máximo ese número de sesiones con carga (los demás, descanso o movilidad suave).
+- Respeta los días de entreno del deportista: pon sesiones SOLO en esos días de la semana; el resto son de descanso (no propongas nada). Si no hay días definidos, usa como máximo «dias_por_semana» sesiones con carga por semana.
 - Las sesiones ya planificadas son fijas (las pone el entrenador de carrera u otro entrenador): no las dupliques ni las cambies; complétalas.
 - Progresión prudente: la carga semanal no debe subir más de un 10 % sobre la media reciente; si la recuperación es mala o hay músculos en sobrecarga, baja la intensidad.
 - Nivel principiante: sesiones cortas, técnica y explicaciones sencillas. Avanzado: más especificidad.
@@ -29,7 +29,7 @@ Reglas:
 - Nombres de sesión con el formato «Tipo · contenido» (p. ej. «Pista · 6 × 400 a 1:30», «Gimnasio · dominadas + banca», «Rodaje · 45 min Z2»).
 - Escribe en español de España.
 Devuelve SOLO un objeto JSON válido, sin texto alrededor, con esta forma:
-{"resumen": "2-4 frases: el foco de la semana y por qué, citando los datos", "sesiones": [{"date": "AAAA-MM-DD", "time": "HH:MM o null", "name": "Tipo · contenido", "type": "strength_training|running|track_running|cycling|swimming|rope|other", "minutes": número, "distance": metros o null, "blocks": [{"title": "Calentamiento", "rounds": 1, "exercises": [{"name": "…", "dose": "…", "rest": "…"}]}], "why": "1 frase con el dato que la justifica"}]}`;
+{"resumen": "2-4 frases: el foco del periodo y por qué, citando los datos", "sesiones": [{"date": "AAAA-MM-DD", "time": "HH:MM o null", "name": "Tipo · contenido", "type": "strength_training|running|track_running|cycling|swimming|rope|other", "minutes": número, "distance": metros o null, "blocks": [{"title": "Calentamiento", "rounds": 1, "exercises": [{"name": "…", "dose": "…", "rest": "…"}]}], "why": "1 frase con el dato que la justifica"}]}`;
 
 async function coachOf(req: Request, aid: string) {
   const u = createClient(URL_, ANON, { global: { headers: { Authorization: req.headers.get('Authorization') ?? '' } }, auth: { persistSession: false } });
@@ -46,8 +46,9 @@ Deno.serve(async (req) => {
     if (!KEY) return json({ error: 'Falta la clave de Claude (ANTHROPIC_API_KEY) en Supabase → Edge Functions → Secrets.' }, 500);
     const body = await req.json().catch(() => ({}));
     const a = await coachOf(req, body.athlete_id);
-    const start = String(body.start ?? ''), end = addDays(start, 6);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) return json({ error: 'Fecha de inicio no válida.' }, 400);
+    const start = String(body.start ?? ''), end = /^\d{4}-\d{2}-\d{2}$/.test(String(body.end ?? '')) ? String(body.end) : addDays(start, 6);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || end < start) return json({ error: 'Fechas no válidas.' }, 400);
+    if ((Date.parse(end) - Date.parse(start)) / 864e5 > 27) return json({ error: 'Como máximo 4 semanas por propuesta.' }, 400);
     const today = String(body.today ?? start);
     const since = addDays(today, -56);
     const [{ data: acts }, { data: planned }, { data: done }, { data: well }] = await Promise.all([
@@ -62,7 +63,7 @@ Deno.serve(async (req) => {
         best_lap: best ? `${Math.round(best.distance)} m en ${r1(best.seconds)} s` : null, sets: (d.sets ?? []).length || null }; });
     const top = [...activities].sort((x, y) => (y.load ?? 0) - (x.load ?? 0)).slice(0, 12);
     const input = {
-      deportista: { nombre: a.name, objetivo: a.goal, prueba: a.exam_name, fecha_prueba: a.exam_date, nivel: a.level, sexo: a.sex, edad: a.birth_year ? new Date().getFullYear() - a.birth_year : null, altura_cm: a.height_cm, peso_kg: a.weight_kg, dias_por_semana: a.days_per_week },
+      deportista: { nombre: a.name, objetivo: a.goal, prueba: a.exam_name, fecha_prueba: a.exam_date, nivel: a.level, sexo: a.sex, edad: a.birth_year ? new Date().getFullYear() - a.birth_year : null, altura_cm: a.height_cm, peso_kg: a.weight_kg, dias_por_semana: a.days_per_week, dias_de_entreno: (a.training_days ?? []).map((n: number) => ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'][n - 1]) },
       semana: { desde: start, hasta: end, hoy: today },
       ya_planificadas: planned ?? [], ultimas_2_semanas: done ?? [],
       recuperacion_7_dias: (well ?? []).map((w) => ({ date: w.date, vfc: w.data?.hrvNight, vfc_media: w.data?.hrvWeek, pulso_reposo: w.data?.restingHeartRate, sueno_h: w.data?.sleepSeconds ? r1(w.data.sleepSeconds / 3600) : null, sueno_nota: w.data?.sleepScore, body_battery: w.data?.bodyBatteryWake, disposicion: w.data?.readiness })),
@@ -70,7 +71,7 @@ Deno.serve(async (req) => {
       actividades_8_semanas: activities.slice(-60), actividades_mas_exigentes: top,
     };
     const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-      body: JSON.stringify({ model: MODEL, max_tokens: 6000, system: SYSTEM, messages: [{ role: 'user', content: `Datos del deportista (JSON):\n${JSON.stringify(input)}\n\nPropón la semana del ${start} al ${end}.` }] }) });
+      body: JSON.stringify({ model: MODEL, max_tokens: 16000, system: SYSTEM, messages: [{ role: 'user', content: `Datos del deportista (JSON):\n${JSON.stringify(input)}\n\nPropón el entrenamiento del ${start} al ${end} (ambos incluidos).` }] }) });
     const out = await r.json();
     if (!r.ok) return json({ error: `Claude respondió ${r.status}: ${out?.error?.message ?? 'error'}` }, 502);
     const text = (out.content ?? []).filter((c: any) => c.type === 'text').map((c: any) => c.text).join('');
