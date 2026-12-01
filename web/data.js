@@ -14,12 +14,14 @@ async function cloud() {
     async me() {
       // getSession lee la sesión guardada (rápido y sin bloquear); getUser podía quedarse esperando al refrescar el token.
       const { data } = await sb.auth.getSession(); const u = data.session?.user; if (!u) return null;
+      // Comprobación en segundo plano: si la sesión ya no vale en el servidor, se cierra aquí y se pide entrar de nuevo.
+      sb.auth.getUser().then(({ error }) => { if (error?.status === 403 || error?.status === 401) sb.auth.signOut({ scope: 'local' }); });
       const p = ok(await sb.from('profiles').select('*').eq('id', u.id).maybeSingle());
       return { id: u.id, email: u.email, name: p?.name ?? u.email, role: p?.role ?? 'athlete', status: p?.status ?? 'pending' };
     },
     async signInGoogle() { ok(await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname } })); },
     async signIn(email) { ok(await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } })); },
-    async signOut() { await sb.auth.signOut(); },
+    async signOut() { await sb.auth.signOut({ scope: 'local' }); }, // solo este dispositivo
     // Nunca llamar a Supabase dentro del aviso (bloqueo interno de supabase-js): se aplaza con setTimeout.
     onAuth(cb) { sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT') setTimeout(() => cb(ev), 0); }); },
     async pending() { return ok(await sb.from('profiles').select('id,email,name,status,created_at').neq('status', 'approved').order('created_at')); },
@@ -49,10 +51,13 @@ async function cloud() {
     // Strava: lo gestiona la función del servidor «strava» (los tokens nunca llegan al navegador).
     async strava(action, aid, extra = {}) { return this.fn('strava', action, aid, extra); },
     async garmin(action, aid, extra = {}) { return this.fn('garmin', action, aid, extra); },
-    async fn(name, action, aid, extra = {}) {
+    async fn(name, action, aid, extra = {}, retry = true) {
       const tok = (await sb.auth.getSession()).data.session?.access_token;
       const r = await fetch(`${CONFIG.supabaseUrl}/functions/v1/${name}?action=${action}`, { method: 'POST', headers: { Authorization: `Bearer ${tok}`, apikey: CONFIG.supabaseAnonKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ athlete_id: aid, ...extra }) });
-      const j = await r.json().catch(() => ({})); if (!r.ok || j.error) throw Error(j.error || `Error ${r.status} del servidor.`); return j;
+      const j = await r.json().catch(() => ({}));
+      // Sesión caducada o cerrada desde otro dispositivo: se renueva una vez; si no se puede, hay que volver a entrar.
+      if (j.error === 'Sin sesión.' && retry) { const { error } = await sb.auth.refreshSession(); if (!error) return this.fn(name, action, aid, extra, false); await sb.auth.signOut({ scope: 'local' }); throw Error('Tu sesión ha caducado: vuelve a entrar.'); }
+      if (!r.ok || j.error) throw Error(j.error || `Error ${r.status} del servidor.`); return j;
     },
     async garminActivities(aid, from) { return ok(await sb.from('garmin_activities').select('date,data').eq('athlete_id', aid).gte('date', from).order('date')).map((r) => ({ ...r.data, date: r.date })); },
     async garminActivity(aid, id) { return ok(await sb.from('garmin_activities').select('data').eq('athlete_id', aid).eq('id', id).maybeSingle())?.data ?? null; },
