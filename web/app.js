@@ -35,6 +35,7 @@ async function start() { if (starting) return starting; starting = start1().fina
 async function start1() {
   me = await db.me();
   if (!me) return renderLogin();
+  if (me.role !== 'admin' && !me.onboarded) return renderQuestionnaire();
   if (me.role !== 'admin' && me.status !== 'approved') return renderPending();
   athletes = await db.athletes();
   const self = athletes.find((a) => a.user_id === me.id);
@@ -43,15 +44,45 @@ async function start1() {
 }
 
 // ── Login ──
-function renderLogin(sent = false) {
+const GOOGLE_SVG = '<svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
+// Entrar: con Google (eligiendo cuenta) o con email y contraseña. Crear cuenta: queda pendiente hasta que el administrador la apruebe.
+function renderLogin(tab = 'in') {
+  const demo = db.mode === 'demo';
   app().innerHTML = `<main class="login"><div class="brand"><span class="flame"></span>Sensei</div>
-  <h1>Tu camino al 10</h1><p class="muted">Entra con tu cuenta de Google o con un enlace a tu email, sin contraseña.</p>
-  ${db.mode === 'cloud' && !sent ? `<button class="btn google" id="google"><svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>Entrar con Google</button><div class="or">o con tu email</div>` : ''}
-  ${sent ? `<p class="ok-box">Revisa tu correo y abre el enlace en este dispositivo.</p>` : `<form id="login"><input type="email" id="email" placeholder="tu@email.com" autocomplete="email" required><button class="btn primary" type="submit">Enviarme el enlace</button></form>`}
-  ${db.mode === 'demo' ? `<div class="demo-box"><p><b>Modo de prueba</b> (sin nube configurada): los datos se guardan solo en este navegador.</p><div class="row"><button class="btn" data-demo="entrenador@demo">Entrar como entrenador</button><button class="btn" data-demo="deportista@demo">Entrar como deportista</button></div></div>` : ''}</main>`;
-  $('#login')?.addEventListener('submit', (e) => { e.preventDefault(); guard(async () => { await db.signIn($('#email').value.trim()); if (db.mode === 'cloud') renderLogin(true); }); });
+  <h1>${tab === 'up' ? 'Crea tu cuenta' : 'Tu camino a la meta'}</h1>
+  ${demo ? '' : `<button class="btn google" id="google">${GOOGLE_SVG}Entrar con Google</button><div class="or">o con email y contraseña</div>`}
+  <div class="seg tight"><button data-tab="in" aria-selected="${tab === 'in'}">Entrar</button><button data-tab="up" aria-selected="${tab === 'up'}">Crear cuenta</button></div>
+  ${tab === 'up' ? `<form id="up"><input id="u-name" placeholder="Nombre y apellido" autocomplete="name" required><input type="email" id="u-email" placeholder="tu@email.com" autocomplete="email" required><input type="password" id="u-pass" placeholder="Contraseña (mínimo 8 caracteres)" autocomplete="new-password" minlength="8" required><button class="btn primary" type="submit">Crear cuenta</button><p class="muted">Tu entrenador tendrá que aprobar tu acceso.</p></form>`
+    : `<form id="in"><input type="email" id="i-email" placeholder="tu@email.com" autocomplete="username" required>${demo ? '' : '<input type="password" id="i-pass" placeholder="Contraseña" autocomplete="current-password" required>'}<button class="btn primary" type="submit">Entrar</button>${demo ? '' : '<p class="muted">¿Olvidaste la contraseña? Entra con Google o pide a tu entrenador que te ayude.</p>'}</form>`}
+  ${demo ? `<div class="demo-box"><p><b>Modo de prueba</b> (sin nube configurada): los datos se guardan solo en este navegador.</p><div class="row"><button class="btn" data-demo="entrenador@demo">Entrar como entrenador</button><button class="btn" data-demo="deportista@demo">Entrar como deportista</button></div></div>` : ''}</main>`;
+  app().querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => renderLogin(b.dataset.tab)));
   $('#google')?.addEventListener('click', () => guard(() => db.signInGoogle()));
+  $('#in')?.addEventListener('submit', (e) => { e.preventDefault(); guard(() => (demo ? db.signIn($('#i-email').value.trim()) : db.signInPassword($('#i-email').value.trim(), $('#i-pass').value))); });
+  $('#up')?.addEventListener('submit', (e) => { e.preventDefault(); guard(async () => { const ok = await db.signUp($('#u-name').value.trim(), $('#u-email').value.trim(), $('#u-pass').value); if (!ok) toast('Cuenta creada. Entra con tu email y contraseña.'); }); });
   app().querySelectorAll('[data-demo]').forEach((b) => (b.onclick = () => guard(() => db.signIn(b.dataset.demo))));
+}
+
+// ── Cuestionario inicial: lo primero es el tipo de prueba y el nivel; después, los datos físicos ──
+const LEVELS = { principiante: ['Principiante', 'Empiezo o llevo menos de un año entrenando con regularidad.'], intermedio: ['Intermedio', 'Entreno con regularidad desde hace 1–3 años y he hecho pruebas o controles.'], avanzado: ['Avanzado', 'Más de 3 años entrenando de forma estructurada y compitiendo o preparando pruebas.'] };
+function renderQuestionnaire(edit = false) {
+  const p = me.profile ?? {}, yr = new Date().getFullYear();
+  app().innerHTML = `<main class="login quest"><div class="brand"><span class="flame"></span>Sensei</div>
+  <h1>${edit ? 'Tus datos' : 'Configura tu perfil'}</h1><p class="muted">Con esto la app adapta la previsión y los entrenamientos a ti. Tarda un minuto.</p>
+  <form id="q" class="q-form">
+   <fieldset><legend>1 · ¿Qué prueba preparas?</legend><select id="q-goal" required>${goalOptions(p.goal ?? '')}</select></fieldset>
+   <fieldset><legend>2 · ¿Cuál es tu nivel?</legend><div class="levels">${Object.entries(LEVELS).map(([k, [t, d]]) => `<label class="lvl"><input type="radio" name="lvl" value="${k}" ${p.level === k ? 'checked' : ''} required><b>${t}</b><small>${d}</small></label>`).join('')}</div></fieldset>
+   <fieldset><legend>3 · Sobre ti</legend><div class="grid2"><label>Sexo<select id="q-sex" required><option value="">Elige</option><option value="hombre" ${p.sex === 'hombre' ? 'selected' : ''}>Hombre</option><option value="mujer" ${p.sex === 'mujer' ? 'selected' : ''}>Mujer</option></select></label>
+    <label>Año de nacimiento<input id="q-born" type="number" inputmode="numeric" min="${yr - 90}" max="${yr - 16}" value="${p.birth_year ?? ''}" required></label>
+    <label>Altura (cm)<input id="q-h" type="number" inputmode="decimal" min="120" max="230" value="${p.height_cm ?? ''}" required></label>
+    <label>Peso (kg)<input id="q-w" type="number" inputmode="decimal" step="0.1" min="35" max="200" value="${p.weight_kg ?? ''}" required></label></div></fieldset>
+   <fieldset><legend>4 · ¿Cuántos días a la semana puedes entrenar?</legend><select id="q-days" required>${[2, 3, 4, 5, 6, 7].map((n) => `<option ${Number(p.days_per_week ?? 4) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></fieldset>
+   <button class="btn primary" type="submit">${edit ? 'Guardar' : 'Empezar'}</button>${edit ? '<button class="btn" type="button" id="q-cancel">Cancelar</button>' : ''}
+  </form></main>`;
+  $('#q-cancel')?.addEventListener('click', () => render());
+  $('#q').onsubmit = (e) => { e.preventDefault(); guard(async () => {
+    await db.saveQuestionnaire({ goal: $('#q-goal').value, level: $('input[name=lvl]:checked').value, sex: $('#q-sex').value, birth_year: Number($('#q-born').value), height_cm: Number($('#q-h').value), weight_kg: Number($('#q-w').value), days_per_week: Number($('#q-days').value) });
+    toast('Perfil guardado'); await start();
+  }); };
 }
 
 // Cuenta nueva: espera a que el administrador la apruebe (la base de datos no le deja ver nada hasta entonces).
@@ -114,14 +145,15 @@ async function viewTeam() {
   const now = todayISO(), to = addDays(now, 14);
   const allReq = await db.pending(), pend = allReq.filter((p) => p.status === 'pending'), rej = allReq.filter((p) => p.status === 'rejected');
   const reqs = pend.length ? `<h2 class="sec">Solicitudes de acceso</h2><section class="list">${pend.map((p) => `<div class="card req"><div><b>${esc(p.name || p.email)}</b><small class="muted">${esc(p.email)} · ${dShort(p.created_at.slice(0, 10))}</small></div>
-    <label>Objetivo<select id="goal-${p.id}">${goalOptions('aena_h')}</select></label><div class="row"><button class="btn primary" data-act="approve" data-uid="${p.id}">Aprobar</button><button class="btn danger-t" data-act="reject" data-uid="${p.id}">Rechazar</button><button class="btn danger-t" data-act="delAccount" data-uid="${p.id}" data-name="${esc(p.email)}">Eliminar</button></div></div>`).join('')}</section>` : '';
+    ${p.onboarded ? `<p class="muted q-sum">${esc([GOALS[p.goal]?.name, LEVELS[p.level]?.[0], p.sex, p.birth_year ? `${new Date().getFullYear() - p.birth_year} años` : null, p.height_cm ? `${p.height_cm} cm` : null, p.weight_kg ? `${p.weight_kg} kg` : null, p.days_per_week ? `${p.days_per_week} días/semana` : null].filter(Boolean).join(' · '))}</p>` : '<p class="muted">Aún no ha rellenado el cuestionario.</p>'}
+    <label>Objetivo<select id="goal-${p.id}">${goalOptions(p.goal ?? 'aena_h')}</select></label><div class="row"><button class="btn primary" data-act="approve" data-uid="${p.id}">Aprobar</button><button class="btn danger-t" data-act="reject" data-uid="${p.id}">Rechazar</button><button class="btn danger-t" data-act="delAccount" data-uid="${p.id}" data-name="${esc(p.email)}">Eliminar</button></div></div>`).join('')}</section>` : '';
   const rejs = rej.length ? `<details class="pad rej"><summary>Accesos rechazados (${rej.length})</summary><ul class="ctl">${rej.map((p) => `<li><div><b>${esc(p.name || p.email)}</b><small>${esc(p.email)}</small></div><div></div><button class="btn danger-t" data-act="delAccount" data-uid="${p.id}" data-name="${esc(p.email)}">Eliminar</button></li>`).join('')}</ul></details>` : '';
   const cards = await Promise.all(athletes.map(async (a) => {
     const [tests, controls, sessions, well, acts] = await Promise.all([db.tests(a.id), db.controls(a.id), db.sessions(a.id, now, to), db.wellness(a.id, addDays(now, -10)), db.garminActivities(a.id, addDays(now, -63))]);
     const sm = summary(tests, controls, now, a.exam_date), next = sessions.find((s) => s.status === 'planned');
     const r = readiness(well, now), w = weekly(acts, now), G = goalOf(a), E = G.kind === 'endurance' ? endurance(a.goal, acts, now, a.exam_date) : null;
     const left = a.exam_date ? days(now, a.exam_date) : null;
-    return `<button class="card athlete" data-open="${a.id}"><div class="a-top"><div><b>${esc(a.name)}</b><small>${esc(a.exam_name || G.name)}${left != null ? ` · ${left} días` : ''}</small></div>${E ? `<span class="pill">${hms(E.totalProj ?? E.total)}</span>` : `<span class="pill t-${tone(sm.avg)}">${sm.avg != null ? n1(sm.avg) : '—'}</span>`}</div>
+    return `<button class="card athlete" data-open="${a.id}"><div class="a-top"><div><b>${esc(a.name)}</b><small>${esc(a.exam_name || G.name)}${a.level ? ` · ${LEVELS[a.level][0].toLowerCase()}` : ''}${left != null ? ` · ${left} días` : ''}</small></div>${E ? `<span class="pill">${hms(E.totalProj ?? E.total)}</span>` : `<span class="pill t-${tone(sm.avg)}">${sm.avg != null ? n1(sm.avg) : '—'}</span>`}</div>
      ${E ? '' : `<div class="mini-bars">${sm.rows.map((r) => `<i class="t-${tone(r.l?.nota)}" style="height:${r.l?.nota != null ? Math.max(8, (Math.min(10, r.l.nota) - 4) / 6 * 100) : 8}%" title="${esc(r.t.name)}"></i>`).join('')}</div>`}
      ${r || w.base ? `<p class="a-state">${r ? `<span class="r-dot v-${r.verdict}"></span>${esc(r.text)}${r.stale ? ` (${dShort(r.date)})` : ''}` : ''}${w.base ? `<span class="muted"> · ${Math.round(w.current.minutes)} min esta semana (${paceVs(w)} % de lo habitual a estas alturas)</span>` : ''}</p>` : ''}
      <p class="muted">${E ? esc(E.conclusions[0]?.text ?? 'Sin datos del reloj todavía') : sm.weakest ? `Prioridad: ${esc(sm.weakest.t.name)} (${n1(sm.weakest.l.nota)}) · último control` : 'Sin controles todavía'}${next ? ` · Próxima: ${esc(next.name)} (${dShort(next.date)})` : ''}</p>${a.user_id ? '' : '<p class="tag">Aún no ha entrado</p>'}</button>`;
@@ -194,9 +226,27 @@ async function viewAthlete() {
   ${ready(readiness(D.well, now))}
   ${concl || stale ? `<section class="card concl">${concl}${stale}<button class="link" data-sub="prev">Ver previsión completa</button></section>` : ''}
   <h2 class="sec">Lo siguiente</h2><section class="card">${next.length ? `<ul class="agenda">${next.map((s) => `<li data-act="editSession" data-id="${s.id}" data-aid="${a.id}"><time>${s.date === now ? 'Hoy' : s.date === addDays(now, 1) ? 'Mañana' : cap(dShort(s.date))}${s.time ? ' · ' + esc(s.time) : ''}</time><b>${esc(s.name)}</b></li>`).join('')}</ul>` : '<p class="muted">Nada planificado.</p>'}
+   ${coach ? `<div class="row act-row"><button class="btn claude" data-act="proposeWeek" data-aid="${a.id}">✦ Proponer semana con Claude</button></div>` : ''}
    ${canEdit ? `<div class="row act-row"><button class="btn primary" data-act="newSession" data-date="${now}">${icon('plus')} Planificar sesión</button>${G.kind === 'tests' ? `<button class="btn" data-act="newControl" data-aid="${a.id}">Registrar control</button>` : ''}</div>` : ''}</section>
   <h2 class="sec">${own ? 'Tu cuerpo' : 'Su cuerpo'}</h2><section class="card">${ms ? MU().render(ms) : '<p class="muted">No se pudo cargar la silueta.</p>'}</section>
   ${weekBars(weekly(D.acts, now))}`;
+}
+
+// Lo que el motor ha aprendido de este deportista, resumido para Claude (sin datos de Strava).
+function planContext(a, D) {
+  const now = D.now, r = readiness(D.well, now), w = weekly(D.acts, now), ms = muscleState(D.sessions, D.acts, now);
+  const c = { objetivo: goalOf(a).name, recuperacion_hoy: r ? { veredicto: r.text, motivos: r.reasons } : null,
+    carga_semanal_min: { esta_semana: Math.round(w.current.minutes), media_anterior: w.base ? Math.round(w.base) : null, ultimas: w.weeks.map((x) => Math.round(x.minutes)) },
+    musculos_cargados: ms ? Object.entries(ms).filter(([, v]) => v.level === 'over' || v.level === 'loaded').map(([k, v]) => `${k}: ${v.level === 'over' ? 'sobrecarga' : 'cargado'} (${n1(v.ratio)}×)`) : [] };
+  if (D.m) {
+    c.pruebas = Object.values(D.m.tests).map((t) => ({ prueba: t.name, nota_hoy: t.now != null ? Math.round(Math.min(10, t.now) * 10) / 10 : null, nota_examen: t.exam != null ? Math.round(Math.min(10, t.exam) * 10) / 10 : null, marca_hoy: t.est ? fmtValue(D.tests.find((x) => x.key === t.id) ?? { unit: t.unit }, t.est.value) : null, meta_10: fmtValue(D.tests.find((x) => x.key === t.id) ?? { unit: t.unit }, t.max), tendencia_semanal: t.est?.slope ?? null, tendencia_firme: !!t.est?.firm, evidencias: t.est?.n ?? 0, ritmo_10: t.proj?.onTrack ?? null }));
+    c.acierto = D.m.checks.slice(-6).map((x) => ({ prueba: D.m.tests[x.test].name, fecha: x.date, previsto: x.pred, hecho: x.actual }));
+    const R = D.m.ridge; c.contexto_aprendido = R?.active ? R.effects.filter((f) => Math.abs(f.delta) >= 1).map((f) => `${f.label}: ${f.delta > 0 ? '+' : ''}${Math.round(f.delta)} %`) : `aún aprendiendo (${D.m.counts.runs + D.m.counts.strength} sesiones medidas)`;
+  } else if (D.end) {
+    c.segmentos = D.end.legs.map((l) => ({ deporte: SPORT[l.sport], distancia_km: l.D / 1000, tiempo_hoy: l.now ? hms(l.now.eq) : null, tiempo_prueba: l.proj ? hms(l.proj) : null, mejor_esfuerzo: l.now ? `${(l.now.from.d / 1000).toFixed(2)} km en ${hms(l.now.from.t)} (${l.now.from.date})` : null, exponente_fatiga: l.k.k, exponente_aprendido: l.k.learned, km_semana: Math.round(l.weekKm * 10) / 10, sesion_mas_larga_km: Math.round(l.longest / 100) / 10, referencia_km_semana: l.target }));
+    c.conclusiones = D.end.conclusions.map((x) => x.text); c.total_previsto = hms(D.end.totalProj ?? D.end.total);
+  } else c.pruebas = D.sm.rows.map(({ t, l }) => ({ prueba: t.name, ultimo: l ? fmtValue(t, l.value) : null, nota: l?.nota ?? null }));
+  return c;
 }
 
 // ── Previsión con «Sensei te conoce» (oposición AENA): el mismo motor que la app del Mac ──
@@ -299,7 +349,10 @@ async function controlsFor(a) {
 async function testsFor(a) {
   const tests = await db.tests(a.id), G = goalOf(a);
   const danger = a.user_id === me.id ? '' : `<section class="card danger-zone"><h2>Eliminar deportista</h2><p class="muted">Borra su ficha y todo lo suyo: controles, sesiones, datos de Garmin y Strava. No se puede deshacer.</p><div class="row c-act"><button class="btn danger-t" data-act="delAthlete" data-aid="${a.id}" data-account="0">Eliminar ficha</button>${a.user_id ? `<button class="btn danger" data-act="delAthlete" data-aid="${a.id}" data-account="1">Eliminar ficha y cuenta</button>` : ''}</div>${a.user_id ? '<p class="foot">«Ficha y cuenta» también borra su acceso: si vuelve a entrar, tendrá que pedir permiso de nuevo.</p>' : ''}</section>`;
-  const top = `<section class="card form"><h2>Objetivo</h2><label>Tipo<select id="f-goal">${goalOptions(a.goal ?? 'aena_h')}</select></label><label>Nombre de la prueba<input id="f-exam" value="${esc(a.exam_name ?? '')}"></label><label>Fecha del examen<input type="date" id="f-date" value="${esc(a.exam_date ?? '')}"></label><label class="check"><input type="checkbox" id="f-conf" ${a.exam_date_confirmed ? 'checked' : ''}> Fecha confirmada</label><button class="btn primary" data-act="saveAthlete" data-aid="${a.id}">Guardar</button></section>`;
+  const top = `<section class="card form"><h2>Objetivo</h2><label>Tipo<select id="f-goal">${goalOptions(a.goal ?? 'aena_h')}</select></label><label>Nombre de la prueba<input id="f-exam" value="${esc(a.exam_name ?? '')}"></label><label>Fecha del examen<input type="date" id="f-date" value="${esc(a.exam_date ?? '')}"></label><label class="check"><input type="checkbox" id="f-conf" ${a.exam_date_confirmed ? 'checked' : ''}> Fecha confirmada</label>
+   <h2>Deportista</h2><div class="grid3"><label>Nivel<select id="f-level"><option value="">—</option>${Object.entries(LEVELS).map(([k, [t]]) => `<option value="${k}" ${a.level === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label><label>Sexo<select id="f-sex"><option value="">—</option><option value="hombre" ${a.sex === 'hombre' ? 'selected' : ''}>Hombre</option><option value="mujer" ${a.sex === 'mujer' ? 'selected' : ''}>Mujer</option></select></label><label>Año de nacimiento<input id="f-born" type="number" value="${a.birth_year ?? ''}"></label>
+   <label>Altura (cm)<input id="f-h" type="number" value="${a.height_cm ?? ''}"></label><label>Peso (kg)<input id="f-w" type="number" step="0.1" value="${a.weight_kg ?? ''}"></label><label>Días/semana<input id="f-days" type="number" min="1" max="7" value="${a.days_per_week ?? ''}"></label></div>
+   <button class="btn primary" data-act="saveAthlete" data-aid="${a.id}">Guardar</button></section>`;
   if (G.kind === 'endurance') return top + danger + `<section class="card"><p class="muted">${esc(G.name)}: ${G.legs.map(([sp, d]) => `${SPORT[sp].toLowerCase()} ${(d / 1000).toLocaleString('es-ES', { maximumFractionDigits: 3 })} km`).join(' · ')}. Sin controles: la previsión sale de sus actividades del reloj.</p></section>`;
   return top + `<h2 class="sec">Pruebas y baremo</h2><p class="muted pad">La nota es lineal: la marca del 5 y la del 10. Para el 1500, en segundos (4:37 = 277).</p>
   <section class="list">${tests.map((t) => `<div class="card form test" data-tid="${t.id}"><div class="row"><input class="t-name" value="${esc(t.name)}" aria-label="Nombre"><button class="x" data-act="delTest" data-id="${t.id}" aria-label="Borrar prueba">×</button></div>
@@ -320,6 +373,7 @@ function viewProfile() {
   const ios = /iPhone|iPad/.test(navigator.userAgent), standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   return `<header class="top"><h1>Perfil</h1>${modeSwitch()}</header><section class="card"><p><b>${esc(me.name)}</b></p><p class="muted">${esc(me.email)} · ${me.role === 'admin' ? (mode() === 'coach' ? 'Entrenador (admin) · vista de entrenador' : 'Vista de deportista: tu entreno, tu Strava y tu Garmin') : 'Deportista'}</p></section>
   ${me.role === 'admin' && mode() === 'coach' && self ? '<section class="card"><p class="muted">Para conectar tu Strava y tu Garmin, cambia a <b>Deportista</b> (arriba): se enlazan solo a tu ficha de deportista.</p></section>' : ''}
+  ${mode() === 'athlete' ? `<section class="card row c-act"><div class="grow"><b>Tus datos</b><p class="muted">${esc([GOALS[me.profile?.goal]?.name, LEVELS[me.profile?.level]?.[0], me.profile?.height_cm ? me.profile.height_cm + ' cm' : null, me.profile?.weight_kg ? me.profile.weight_kg + ' kg' : null].filter(Boolean).join(' · ') || 'Sin rellenar')}</p></div><button class="btn" data-act="editData">Editar</button></section>` : ''}
   ${conn}
   ${standalone ? '' : `<section class="card"><h2>Instálala en tu iPhone</h2><ol class="steps"><li>Abre esta página en <b>Safari</b>.</li><li>Pulsa <b>Compartir</b> (el cuadrado con la flecha).</li><li>Elige <b>Añadir a pantalla de inicio</b> y pulsa <b>Añadir</b>.</li></ol>${ios ? '' : '<p class="muted">En Android: menú ⋮ → Instalar aplicación.</p>'}</section>`}
   ${db.mode === 'demo' ? `<section class="card"><p><b>Modo de prueba</b>: sin nube configurada. Los datos solo están en este navegador.</p><button class="btn" data-act="resetDemo">Volver a los datos de ejemplo</button></section>` : ''}
@@ -439,6 +493,8 @@ const ACTIONS = {
   async saveAthlete({ aid }) {
     const goal = $('#f-goal')?.value, a = athletes.find((x) => x.id === aid);
     if (goal && goal !== a.goal) { await db.updateAthlete(aid, { goal }); if (GOALS[goal].template && !(await db.tests(aid)).length) await db.seedTests(aid, GOALS[goal].template); }
+    const num = (id) => { const v = $(id)?.value; return v === '' || v == null ? null : Number(v); };
+    await db.updateAthlete(aid, { level: $('#f-level')?.value || null, sex: $('#f-sex')?.value || null, birth_year: num('#f-born'), height_cm: num('#f-h'), weight_kg: num('#f-w'), days_per_week: num('#f-days') });
     await db.updateAthlete(aid, { exam_name: $('#f-exam').value.trim() || null, exam_date: $('#f-date').value || null, exam_date_confirmed: $('#f-conf').checked }); toast('Guardado'); await refresh(); },
   async addTest({ aid }) { const tests = await db.tests(aid); await db.saveTest({ athlete_id: aid, key: 'prueba' + (tests.length + 1), name: 'Nueva prueba', unit: 'reps', at5: 0, at10: 10, protocol: '', sort: tests.length }); await render(); },
   async delTest({ id }) { if (!confirm('¿Borrar esta prueba? Sus controles dejarán de contar.')) return; await db.deleteTest(id); await render(); },
@@ -467,6 +523,25 @@ const ACTIONS = {
   async delAccount({ uid, name }) {
     if (!confirm(`¿Eliminar la cuenta ${name}? Si vuelve a entrar, tendrá que pedir acceso de nuevo. No se puede deshacer.`)) return;
     await db.deleteAccount(uid); toast('Cuenta eliminada'); await refresh();
+  },
+  async editData() { renderQuestionnaire(true); },
+  async proposeWeek({ aid }) {
+    const a = athletes.find((x) => x.id === aid), today = todayISO(), nextMon = addDays(monday(today), 7), tomorrow = addDays(today, 1);
+    const d = dialog(`Semana para ${a.name}`, `<label>Semana<select id="pw-start"><option value="${nextMon}">Próxima semana (desde el lunes ${dShort(nextMon)})</option><option value="${tomorrow}">Los próximos 7 días (desde mañana)</option></select></label>
+      <p class="muted">Claude usa lo que el motor ha aprendido de ${esc(a.name)}, sus actividades de Garmin de las últimas 8 semanas, su recuperación y lo ya planificado. Los datos de Strava no se envían (su acuerdo no lo permite).</p><div id="pw-out"></div>`, async (dd) => {
+      const sel = [...dd.querySelectorAll('[data-pw]:checked')].map((x) => d.plan.sesiones[Number(x.dataset.pw)]);
+      if (!d.plan) throw Error('Primero pide la propuesta.'); if (!sel.length) throw Error('Marca al menos una sesión.');
+      for (const s of sel) await db.saveSession(validateSession({ athlete_id: aid, date: s.date, time: /^\d{2}:\d{2}$/.test(s.time ?? '') ? s.time : null, status: 'planned', name: String(s.name).slice(0, 120), type: SESSION_TYPES[s.type] ? s.type : 'other', minutes: Number(s.minutes) || null, distance: Number(s.distance) || null, notes: s.why ? `Propuesta de Claude: ${s.why}` : 'Propuesta de Claude', blocks: (s.blocks ?? []).map((b) => ({ title: b.title ?? '', rounds: Math.min(50, Math.max(1, Number(b.rounds) || 1)), exercises: (b.exercises ?? []).map((x) => ({ name: x.name ?? '', dose: x.dose ?? '', rest: x.rest ?? '', result: '' })) })) }));
+      toast(`${sel.length} sesiones añadidas al calendario`);
+    }, `<button type="button" class="btn claude" id="pw-go">✦ Pedir propuesta</button>`);
+    d.querySelector('[type=submit]').textContent = 'Añadir al calendario';
+    d.querySelector('#pw-go').onclick = () => guard(async () => {
+      const out = d.querySelector('#pw-out'); out.innerHTML = '<p class="muted">Claude está preparando la semana… (puede tardar medio minuto)</p>';
+      const D = await athleteData(a);
+      const r = await db.plan(aid, { start: d.querySelector('#pw-start').value, today, context: planContext(a, D) });
+      d.plan = r.plan;
+      out.innerHTML = `<div class="pw"><p>${esc(r.plan.resumen ?? '')}</p>${r.plan.sesiones.length ? r.plan.sesiones.map((s, i) => `<label class="pw-s"><input type="checkbox" data-pw="${i}" checked><div><b>${cap(new Date(s.date + 'T12:00:00').toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric' }))} · ${esc(s.name)}</b><small>${s.minutes ? s.minutes + ' min · ' : ''}${esc(s.why ?? '')}</small>${(s.blocks ?? []).length ? `<details><summary>Bloques</summary>${s.blocks.map((b) => `<p><b>${esc(b.title ?? '')}</b>${b.rounds > 1 ? ` · ${b.rounds} rondas` : ''}: ${esc((b.exercises ?? []).map((x) => [x.name, x.dose, x.rest && 'desc. ' + x.rest].filter(Boolean).join(' ')).join(' · '))}</p>`).join('')}</details>` : ''}</div></label>`).join('') : '<p class="muted">Sin sesiones propuestas.</p>'}<p class="foot">Modelo: ${esc(r.model)}. Revisa antes de añadir: puedes editar cada sesión después en el calendario.</p></div>`;
+    });
   },
   async signOut() { await db.signOut(); },
   async resetDemo() { db.reset(); location.reload(); },

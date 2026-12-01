@@ -113,3 +113,9 @@ details summary{cursor:pointer;color:var(--fire);font-weight:600;font-size:14px;
 .mode button[aria-pressed=true]{background:var(--fire);color:#fff}
 .top .mode + .icon-btn{margin-left:8px}
 .danger-zone{display:grid;gap:10px;box-shadow:inset 3px 0 0 var(--stop)}.btn.danger{background:var(--stop);color:#fff;margin-right:0}.rej{margin:0 0 12px}.rej summary{color:var(--muted)}
+.seg.tight{padding:0}.quest{max-width:560px}.q-form{display:grid;gap:16px}.q-form fieldset{border:0;padding:0;margin:0;display:grid;gap:10px}.q-form legend{font-weight:800;font-size:16px;margin-bottom:8px}
+.levels{display:grid;gap:8px}.lvl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;align-items:center;background:var(--card);border:1.5px solid var(--line);border-radius:14px;padding:12px 14px;color:var(--text);font-size:15px;cursor:pointer}
+.lvl input{width:20px;min-height:20px;grid-row:span 2}.lvl small{color:var(--muted);font-size:13px}.lvl:has(input:checked){border-color:var(--fire)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.q-sum{font-size:13px}
+.btn.claude{background:#d97757;color:#fff}.pw{display:grid;gap:10px;font-size:14px;line-height:1.45}.pw-s{display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:start;background:var(--card2);border-radius:12px;padding:10px 12px;color:var(--text);font-size:14px}
+.pw-s input{width:20px;min-height:20px;margin-top:2px}.pw-s small{display:block;color:var(--muted);margin-top:2px}.pw-s details p{margin-top:4px;color:#d3d6da}

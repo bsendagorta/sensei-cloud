@@ -18,14 +18,19 @@ async function cloud() {
       const chk = await Promise.race([sb.auth.getUser(), new Promise((r) => setTimeout(() => r({}), 6000))]);
       if (chk.error?.status === 403 || chk.error?.status === 401) { await sb.auth.signOut({ scope: 'local' }); return null; }
       const p = ok(await sb.from('profiles').select('*').eq('id', u.id).maybeSingle());
-      return { id: u.id, email: u.email, name: p?.name ?? u.email, role: p?.role ?? 'athlete', status: p?.status ?? 'pending' };
+      return { id: u.id, email: u.email, name: p?.name ?? u.email, role: p?.role ?? 'athlete', status: p?.status ?? 'pending', onboarded: !!p?.onboarded, profile: p ?? {} };
     },
-    async signInGoogle() { ok(await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname } })); },
+    // select_account: deja elegir otra cuenta de Google aunque el móvil tenga una guardada.
+    async signInGoogle() { ok(await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname, queryParams: { prompt: 'select_account' } } })); },
+    async signUp(name, email, password) { const d = ok(await sb.auth.signUp({ email, password, options: { data: { full_name: name } } })); return !!d.session; },
+    async signInPassword(email, password) { const { error } = await sb.auth.signInWithPassword({ email, password }); if (error) throw Error(/invalid/i.test(error.message) ? 'Email o contraseña incorrectos.' : error.message); },
+    async saveQuestionnaire(q) { return ok(await sb.rpc('save_questionnaire', { p: q })); },
+    async profileOf(uid) { return uid ? ok(await sb.from('profiles').select('*').eq('id', uid).maybeSingle()) : null; },
     async signIn(email) { ok(await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } })); },
     async signOut() { await sb.auth.signOut({ scope: 'local' }); }, // solo este dispositivo
     // Nunca llamar a Supabase dentro del aviso (bloqueo interno de supabase-js): se aplaza con setTimeout.
     onAuth(cb) { sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT') setTimeout(() => cb(ev), 0); }); },
-    async pending() { return ok(await sb.from('profiles').select('id,email,name,status,created_at').neq('status', 'approved').order('created_at')); },
+    async pending() { return ok(await sb.from('profiles').select('id,email,name,status,created_at,goal,level,sex,height_cm,weight_kg,birth_year,days_per_week,onboarded').neq('status', 'approved').order('created_at')); },
     async deleteAthlete(aid, account) { return ok(await sb.rpc('delete_athlete', { p_athlete: aid, p_account: account })); },
     async deleteAccount(uid) { return ok(await sb.rpc('delete_account', { p_user: uid })); },
     async review(uid, okay, goal) { return ok(await sb.rpc('review_user', { p_user: uid, p_ok: okay, p_goal: goal })); },
@@ -54,6 +59,7 @@ async function cloud() {
     // Strava: lo gestiona la función del servidor «strava» (los tokens nunca llegan al navegador).
     async strava(action, aid, extra = {}) { return this.fn('strava', action, aid, extra); },
     async garmin(action, aid, extra = {}) { return this.fn('garmin', action, aid, extra); },
+    async plan(aid, extra) { return this.fn('plan', 'propose', aid, extra); },
     async fn(name, action, aid, extra = {}, retry = true) {
       const tok = (await sb.auth.getSession()).data.session?.access_token;
       const r = await fetch(`${CONFIG.supabaseUrl}/functions/v1/${name}?action=${action}`, { method: 'POST', headers: { Authorization: `Bearer ${tok}`, apikey: CONFIG.supabaseAnonKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ athlete_id: aid, ...extra }) });
@@ -122,12 +128,17 @@ function demo() {
     async garminActivity() { return null; },
     async garminActivities() { return []; },
     async pending() { return []; },
+    async saveQuestionnaire() {},
+    async profileOf() { return null; },
+    async signUp() { return true; },
+    async signInPassword(e) { return this.signIn(e); },
     async deleteAthlete() {},
     async deleteAccount() {},
     async review() { return {}; },
     async seedTests() {},
     async strava() { throw Error('Strava solo funciona con la nube configurada.'); },
     async garmin() { throw Error('Garmin solo funciona con la nube configurada.'); },
+    async plan() { throw Error('Las propuestas con Claude solo funcionan con la nube configurada.'); },
     reset() { localStorage.removeItem(KEY); },
   };
 }

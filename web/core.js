@@ -195,11 +195,14 @@ export function efforts(acts) {
     const base = sp.split('_')[0], indoor = sp.includes('_');
     const secs = valid(a.minutes) ? a.minutes * 60 : null;
     if (secs && !(base === 'bike' && indoor)) out.push({ sport: base, date: a.date, d: a.distance, t: secs, src: 'actividad', id: a.id, name: a.name });
-    if (base === 'run' && Array.isArray(a.laps) && a.laps.length > 2) {
-      const ls = a.laps.filter((l) => valid(l.distance) && valid(l.seconds) && l.distance > 0);
-      let best = null;
-      for (let i = 0; i < ls.length; i++) { let d = 0, t = 0; for (let j = i; j < ls.length; j++) { d += ls[j].distance; t += ls[j].seconds; if (d >= 3000) { if (!best || t / d < best.t / best.d) best = { d, t }; break; } } }
-      if (best && (!secs || best.d < a.distance - 200)) out.push({ sport: 'run', date: a.date, d: best.d, t: best.t, src: 'tramo', id: a.id, name: a.name });
+    // Carrera con vueltas: el mejor tramo continuo de 1, 2, 3, 5 y 10 km (así se mide el ritmo a varias distancias en cada sesión).
+    if (base === 'run' && Array.isArray(a.laps) && a.laps.length > 1) {
+      const ls = a.laps.filter((l) => valid(l.distance) && valid(l.seconds) && l.distance > 0 && l.seconds > 0);
+      for (const W of [1000, 2000, 3000, 5000, 10000]) {
+        let best = null;
+        for (let i = 0; i < ls.length; i++) { let d = 0, t = 0; for (let j = i; j < ls.length; j++) { d += ls[j].distance; t += ls[j].seconds; if (d >= W) { if (d <= W * 1.25 && (!best || t / d < best.t / best.d)) best = { d, t }; break; } } }
+        if (best && (!secs || best.d < a.distance - 200) && best.t / best.d > 2.3) out.push({ sport: 'run', date: a.date, d: best.d, t: best.t, src: 'tramo', id: a.id, name: a.name });
+      }
     }
   }
   return out;

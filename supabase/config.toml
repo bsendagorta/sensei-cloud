@@ -5,3 +5,6 @@ verify_jwt = false
 
 [functions.garmin]
 verify_jwt = false
+
+[functions.plan]
+verify_jwt = false
