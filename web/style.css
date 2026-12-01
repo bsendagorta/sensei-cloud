@@ -120,3 +120,6 @@ details summary{cursor:pointer;color:var(--fire);font-weight:600;font-size:14px;
 .btn.claude{background:#d97757;color:#fff}.pw{display:grid;gap:10px;font-size:14px;line-height:1.45}.pw-s{display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:start;background:var(--card2);border-radius:12px;padding:10px 12px;color:var(--text);font-size:14px}
 .pw-s input{width:20px;min-height:20px;margin-top:2px}.pw-s small{display:block;color:var(--muted);margin-top:2px}.pw-s details p{margin-top:4px;color:#d3d6da}
 #ask{max-width:440px}.ask .dlg-body p{font-size:15px;line-height:1.45}.btn[disabled]{opacity:.45}
+.days{display:flex;gap:6px;flex-wrap:wrap}.daychip{display:block;cursor:pointer}.daychip input{position:absolute;opacity:0;width:1px;height:1px}
+.daychip span{display:grid;place-items:center;width:42px;height:42px;border-radius:50%;background:var(--card2);border:1.5px solid var(--line);font-weight:800;color:var(--muted)}
+.daychip input:checked + span{background:var(--fire);border-color:var(--fire);color:#fff}.daychip input:focus-visible + span{outline:2px solid var(--fire);outline-offset:2px}

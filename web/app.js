@@ -63,6 +63,10 @@ function renderLogin(tab = 'in') {
 }
 
 // ── Cuestionario inicial: lo primero es el tipo de prueba y el nivel; después, los datos físicos ──
+const WEEKDAYS = [[1, 'L', 'Lunes'], [2, 'M', 'Martes'], [3, 'X', 'Miércoles'], [4, 'J', 'Jueves'], [5, 'V', 'Viernes'], [6, 'S', 'Sábado'], [7, 'D', 'Domingo']];
+const dayPicker = (name, sel) => `<div class="days">${WEEKDAYS.map(([n, s, l]) => `<label class="daychip" title="${l}"><input type="checkbox" name="${name}" value="${n}" ${(sel ?? []).includes(n) ? 'checked' : ''}><span>${s}</span></label>`).join('')}</div>`;
+const pickedDays = (name, root = document) => [...root.querySelectorAll(`input[name=${name}]:checked`)].map((x) => Number(x.value));
+const daysTxt = (td) => (td?.length ? WEEKDAYS.filter(([n]) => td.includes(n)).map(([, , l]) => l.slice(0, 3).toLowerCase()).join(', ') : null);
 const LEVELS = { principiante: ['Principiante', 'Empiezo o llevo menos de un año entrenando con regularidad.'], intermedio: ['Intermedio', 'Entreno con regularidad desde hace 1–3 años y he hecho pruebas o controles.'], avanzado: ['Avanzado', 'Más de 3 años entrenando de forma estructurada y compitiendo o preparando pruebas.'] };
 function renderQuestionnaire(edit = false) {
   const p = me.profile ?? {}, yr = new Date().getFullYear();
@@ -75,12 +79,12 @@ function renderQuestionnaire(edit = false) {
     <label>Año de nacimiento<input id="q-born" type="number" inputmode="numeric" min="${yr - 90}" max="${yr - 16}" value="${p.birth_year ?? ''}" required></label>
     <label>Altura (cm)<input id="q-h" type="number" inputmode="decimal" min="120" max="230" value="${p.height_cm ?? ''}" required></label>
     <label>Peso (kg)<input id="q-w" type="number" inputmode="decimal" step="0.1" min="35" max="200" value="${p.weight_kg ?? ''}" required></label></div></fieldset>
-   <fieldset><legend>4 · ¿Cuántos días a la semana puedes entrenar?</legend><select id="q-days" required>${[2, 3, 4, 5, 6, 7].map((n) => `<option ${Number(p.days_per_week ?? 4) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></fieldset>
+   <fieldset><legend>4 · ¿Qué días puedes entrenar?</legend><p class="muted">Marca tus días de entreno; los demás serán de descanso. Puedes cambiarlo cuando quieras.</p>${dayPicker('q-day', p.training_days ?? [1, 2, 4, 6])}</fieldset>
    <button class="btn primary" type="submit">${edit ? 'Guardar' : 'Empezar'}</button>${edit ? '<button class="btn" type="button" id="q-cancel">Cancelar</button>' : ''}
   </form></main>`;
   $('#q-cancel')?.addEventListener('click', () => render());
   $('#q').onsubmit = (e) => { e.preventDefault(); guard(async () => {
-    await db.saveQuestionnaire({ goal: $('#q-goal').value, level: $('input[name=lvl]:checked').value, sex: $('#q-sex').value, birth_year: Number($('#q-born').value), height_cm: Number($('#q-h').value), weight_kg: Number($('#q-w').value), days_per_week: Number($('#q-days').value) });
+    await db.saveQuestionnaire({ goal: $('#q-goal').value, level: $('input[name=lvl]:checked').value, sex: $('#q-sex').value, birth_year: Number($('#q-born').value), height_cm: Number($('#q-h').value), weight_kg: Number($('#q-w').value), training_days: (() => { const d = pickedDays('q-day'); if (!d.length) throw Error('Marca al menos un día de entreno.'); return d; })() });
     toast('Perfil guardado'); await start();
   }); };
 }
@@ -145,7 +149,7 @@ async function viewTeam() {
   const now = todayISO(), to = addDays(now, 14);
   const allReq = await db.pending(), pend = allReq.filter((p) => p.status === 'pending'), rej = allReq.filter((p) => p.status === 'rejected');
   const reqs = pend.length ? `<h2 class="sec">Solicitudes de acceso</h2><section class="list">${pend.map((p) => `<div class="card req"><div><b>${esc(p.name || p.email)}</b><small class="muted">${esc(p.email)} · ${dShort(p.created_at.slice(0, 10))}</small></div>
-    ${p.onboarded ? `<p class="muted q-sum">${esc([GOALS[p.goal]?.name, LEVELS[p.level]?.[0], p.sex, p.birth_year ? `${new Date().getFullYear() - p.birth_year} años` : null, p.height_cm ? `${p.height_cm} cm` : null, p.weight_kg ? `${p.weight_kg} kg` : null, p.days_per_week ? `${p.days_per_week} días/semana` : null].filter(Boolean).join(' · '))}</p>` : '<p class="muted">Aún no ha rellenado el cuestionario.</p>'}
+    ${p.onboarded ? `<p class="muted q-sum">${esc([GOALS[p.goal]?.name, LEVELS[p.level]?.[0], p.sex, p.birth_year ? `${new Date().getFullYear() - p.birth_year} años` : null, p.height_cm ? `${p.height_cm} cm` : null, p.weight_kg ? `${p.weight_kg} kg` : null, p.training_days?.length ? `entrena ${daysTxt(p.training_days)}` : p.days_per_week ? `${p.days_per_week} días/semana` : null].filter(Boolean).join(' · '))}</p>` : '<p class="muted">Aún no ha rellenado el cuestionario.</p>'}
     <label>Objetivo<select id="goal-${p.id}">${goalOptions(p.goal ?? 'aena_h')}</select></label><div class="row"><button class="btn primary" data-act="approve" data-uid="${p.id}">Aprobar</button><button class="btn danger-t" data-act="reject" data-uid="${p.id}">Rechazar</button><button class="btn danger-t" data-act="delAccount" data-uid="${p.id}" data-name="${esc(p.email)}">Eliminar</button></div></div>`).join('')}</section>` : '';
   const rejs = rej.length ? `<details class="pad rej"><summary>Accesos rechazados (${rej.length})</summary><ul class="ctl">${rej.map((p) => `<li><div><b>${esc(p.name || p.email)}</b><small>${esc(p.email)}</small></div><div></div><button class="btn danger-t" data-act="delAccount" data-uid="${p.id}" data-name="${esc(p.email)}">Eliminar</button></li>`).join('')}</ul></details>` : '';
   const cards = await Promise.all(athletes.map(async (a) => {
@@ -235,7 +239,7 @@ async function viewAthlete() {
 // Lo que el motor ha aprendido de este deportista, resumido para Claude (sin datos de Strava).
 function planContext(a, D) {
   const now = D.now, r = readiness(D.well, now), w = weekly(D.acts, now), ms = muscleState(D.sessions, D.acts, now);
-  const c = { objetivo: goalOf(a).name, recuperacion_hoy: r ? { veredicto: r.text, motivos: r.reasons } : null,
+  const c = { objetivo: goalOf(a).name, dias_de_entreno: a.training_days?.length ? WEEKDAYS.filter(([n]) => a.training_days.includes(n)).map(([, , l]) => l) : null, recuperacion_hoy: r ? { veredicto: r.text, motivos: r.reasons } : null,
     carga_semanal_min: { esta_semana: Math.round(w.current.minutes), media_anterior: w.base ? Math.round(w.base) : null, ultimas: w.weeks.map((x) => Math.round(x.minutes)) },
     musculos_cargados: ms ? Object.entries(ms).filter(([, v]) => v.level === 'over' || v.level === 'loaded').map(([k, v]) => `${k}: ${v.level === 'over' ? 'sobrecarga' : 'cargado'} (${n1(v.ratio)}×)`) : [] };
   if (D.m) {
@@ -357,7 +361,7 @@ async function testsFor(a) {
   const danger = a.user_id === me.id ? '' : `<section class="card danger-zone"><h2>Eliminar deportista</h2><p class="muted">Borra su ficha y todo lo suyo: controles, sesiones, datos de Garmin y Strava. No se puede deshacer.</p><div class="row c-act"><button class="btn danger-t" data-act="delAthlete" data-aid="${a.id}" data-account="0">Eliminar ficha</button>${a.user_id ? `<button class="btn danger" data-act="delAthlete" data-aid="${a.id}" data-account="1">Eliminar ficha y cuenta</button>` : ''}</div>${a.user_id ? '<p class="foot">«Ficha y cuenta» también borra su acceso: si vuelve a entrar, tendrá que pedir permiso de nuevo.</p>' : ''}</section>`;
   const top = `<section class="card form"><h2>Objetivo</h2><label>Tipo<select id="f-goal">${goalOptions(a.goal ?? 'aena_h')}</select></label><label>Nombre de la prueba<input id="f-exam" value="${esc(a.exam_name ?? '')}"></label><label>Fecha del examen<input type="date" id="f-date" value="${esc(a.exam_date ?? '')}"></label><label class="check"><input type="checkbox" id="f-conf" ${a.exam_date_confirmed ? 'checked' : ''}> Fecha confirmada</label>
    <h2>Deportista</h2><div class="grid3"><label>Nivel<select id="f-level"><option value="">—</option>${Object.entries(LEVELS).map(([k, [t]]) => `<option value="${k}" ${a.level === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label><label>Sexo<select id="f-sex"><option value="">—</option><option value="hombre" ${a.sex === 'hombre' ? 'selected' : ''}>Hombre</option><option value="mujer" ${a.sex === 'mujer' ? 'selected' : ''}>Mujer</option></select></label><label>Año de nacimiento<input id="f-born" type="number" value="${a.birth_year ?? ''}"></label>
-   <label>Altura (cm)<input id="f-h" type="number" value="${a.height_cm ?? ''}"></label><label>Peso (kg)<input id="f-w" type="number" step="0.1" value="${a.weight_kg ?? ''}"></label><label>Días/semana<input id="f-days" type="number" min="1" max="7" value="${a.days_per_week ?? ''}"></label></div>
+   <label>Altura (cm)<input id="f-h" type="number" value="${a.height_cm ?? ''}"></label><label>Peso (kg)<input id="f-w" type="number" step="0.1" value="${a.weight_kg ?? ''}"></label></div><label>Días de entreno (los demás, descanso)${dayPicker('f-day', a.training_days)}</label>
    <button class="btn primary" data-act="saveAthlete" data-aid="${a.id}">Guardar</button></section>`;
   if (G.kind === 'endurance') return top + danger + `<section class="card"><p class="muted">${esc(G.name)}: ${G.legs.map(([sp, d]) => `${SPORT[sp].toLowerCase()} ${(d / 1000).toLocaleString('es-ES', { maximumFractionDigits: 3 })} km`).join(' · ')}. Sin controles: la previsión sale de sus actividades del reloj.</p></section>`;
   return top + `<h2 class="sec">Pruebas y baremo</h2><p class="muted pad">La nota es lineal: la marca del 5 y la del 10. Para el 1500, en segundos (4:37 = 277).</p>
@@ -514,7 +518,7 @@ const ACTIONS = {
     const goal = $('#f-goal')?.value, a = athletes.find((x) => x.id === aid);
     if (goal && goal !== a.goal) { await db.updateAthlete(aid, { goal }); if (GOALS[goal].template && !(await db.tests(aid)).length) await db.seedTests(aid, GOALS[goal].template); }
     const num = (id) => { const v = $(id)?.value; return v === '' || v == null ? null : Number(v); };
-    await db.updateAthlete(aid, { level: $('#f-level')?.value || null, sex: $('#f-sex')?.value || null, birth_year: num('#f-born'), height_cm: num('#f-h'), weight_kg: num('#f-w'), days_per_week: num('#f-days') });
+    await db.updateAthlete(aid, { level: $('#f-level')?.value || null, sex: $('#f-sex')?.value || null, birth_year: num('#f-born'), height_cm: num('#f-h'), weight_kg: num('#f-w'), training_days: (() => { const d = pickedDays('f-day'); return d.length ? d : null; })(), days_per_week: pickedDays('f-day').length || null });
     await db.updateAthlete(aid, { exam_name: $('#f-exam').value.trim() || null, exam_date: $('#f-date').value || null, exam_date_confirmed: $('#f-conf').checked }); toast('Guardado'); await refresh(); },
   async addTest({ aid }) { const tests = await db.tests(aid); await db.saveTest({ athlete_id: aid, key: 'prueba' + (tests.length + 1), name: 'Nueva prueba', unit: 'reps', at5: 0, at10: 10, protocol: '', sort: tests.length }); await render(); },
   async delTest({ id }) { if (!(await ask('Borrar prueba', 'Sus controles dejarán de contar.', { ok: 'Borrar', danger: true }))) return; await db.deleteTest(id); await render(); },
@@ -545,8 +549,9 @@ const ACTIONS = {
   },
   async editData() { renderQuestionnaire(true); },
   async proposeWeek({ aid }) {
-    const a = athletes.find((x) => x.id === aid), today = todayISO(), nextMon = addDays(monday(today), 7), tomorrow = addDays(today, 1);
-    const d = dialog(`Semana para ${a.name}`, `<label>Semana<select id="pw-start"><option value="${nextMon}">Próxima semana (desde el lunes ${dShort(nextMon)})</option><option value="${tomorrow}">Los próximos 7 días (desde mañana)</option></select></label>
+    const a = athletes.find((x) => x.id === aid), today = todayISO(), nextMon = addDays(monday(today), 7);
+    const d = dialog(`Planificación para ${a.name}`, `<div class="grid2"><label>Desde<input type="date" id="pw-start" value="${nextMon}" min="${today}"></label><label>Hasta<input type="date" id="pw-end" value="${addDays(nextMon, 6)}" min="${today}"></label></div>
+      <p class="muted">Días de entreno: <b>${esc(daysTxt(a.training_days) ?? 'sin definir (ponlos en su ficha → Objetivo)')}</b>. Los demás se dejan de descanso. Máximo 4 semanas.</p>
       <p class="muted">Claude usa lo que el motor ha aprendido de ${esc(a.name)}, sus actividades de Garmin de las últimas 8 semanas, su recuperación y lo ya planificado. Los datos de Strava no se envían (su acuerdo no lo permite).</p><div id="pw-out"></div>`, async (dd) => {
       const sel = [...dd.querySelectorAll('[data-pw]:checked')].map((x) => d.plan.sesiones[Number(x.dataset.pw)]);
       if (!d.plan) throw Error('Primero pide la propuesta.'); if (!sel.length) throw Error('Marca al menos una sesión.');
@@ -557,7 +562,10 @@ const ACTIONS = {
     d.querySelector('#pw-go').onclick = () => guard(async () => {
       const out = d.querySelector('#pw-out'); out.innerHTML = '<p class="muted">Claude está preparando la semana… (puede tardar medio minuto)</p>';
       const D = await athleteData(a);
-      const r = await db.plan(aid, { start: d.querySelector('#pw-start').value, today, context: planContext(a, D) });
+      const start = d.querySelector('#pw-start').value, end = d.querySelector('#pw-end').value;
+      if (!start || !end || end < start) throw Error('Elige una fecha de inicio y otra de fin posterior.');
+      if (days(start, end) > 27) throw Error('Como máximo 4 semanas por propuesta.');
+      const r = await db.plan(aid, { start, end, today, context: planContext(a, D) });
       d.plan = r.plan;
       out.innerHTML = `<div class="pw"><p>${esc(r.plan.resumen ?? '')}</p>${r.plan.sesiones.length ? r.plan.sesiones.map((s, i) => `<label class="pw-s"><input type="checkbox" data-pw="${i}" checked><div><b>${cap(new Date(s.date + 'T12:00:00').toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric' }))} · ${esc(s.name)}</b><small>${s.minutes ? s.minutes + ' min · ' : ''}${esc(s.why ?? '')}</small>${(s.blocks ?? []).length ? `<details><summary>Bloques</summary>${s.blocks.map((b) => `<p><b>${esc(b.title ?? '')}</b>${b.rounds > 1 ? ` · ${b.rounds} rondas` : ''}: ${esc((b.exercises ?? []).map((x) => [x.name, x.dose, x.rest && 'desc. ' + x.rest].filter(Boolean).join(' ')).join(' · '))}</p>`).join('')}</details>` : ''}</div></label>`).join('') : '<p class="muted">Sin sesiones propuestas.</p>'}<p class="foot">Modelo: ${esc(r.model)}. Revisa antes de añadir: puedes editar cada sesión después en el calendario.</p></div>`;
     });
