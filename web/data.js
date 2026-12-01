@@ -16,6 +16,7 @@ async function cloud() {
       const p = ok(await sb.from('profiles').select('*').eq('id', data.user.id).maybeSingle());
       return { id: data.user.id, email: data.user.email, name: p?.name ?? data.user.email, role: p?.role ?? 'athlete' };
     },
+    async signInGoogle() { ok(await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname } })); },
     async signIn(email) { ok(await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } })); },
     async signOut() { await sb.auth.signOut(); },
     onAuth(cb) { sb.auth.onAuthStateChange(() => cb()); },
