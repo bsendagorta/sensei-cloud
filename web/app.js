@@ -67,6 +67,25 @@ const WEEKDAYS = [[1, 'L', 'Lunes'], [2, 'M', 'Martes'], [3, 'X', 'Miércoles'],
 const dayPicker = (name, sel) => `<div class="days">${WEEKDAYS.map(([n, s, l]) => `<label class="daychip" title="${l}"><input type="checkbox" name="${name}" value="${n}" ${(sel ?? []).includes(n) ? 'checked' : ''}><span>${s}</span></label>`).join('')}</div>`;
 const pickedDays = (name, root = document) => [...root.querySelectorAll(`input[name=${name}]:checked`)].map((x) => Number(x.value));
 const daysTxt = (td) => (td?.length ? WEEKDAYS.filter(([n]) => td.includes(n)).map(([, , l]) => l.slice(0, 3).toLowerCase()).join(', ') : null);
+// ── Semana deportiva: actividades fijas que ya hace cada semana ──
+const INTENS = { suave: 'Suave', media: 'Media', alta: 'Alta' };
+const routineRow = (r = {}, i = 0) => `<div class="rt" data-i="${i}"><input class="rt-name" placeholder="Actividad (barre, hockey, pádel…)" value="${esc(r.name ?? '')}">
+  <div class="rt-line">${dayPicker('rt-d' + i, r.days ?? [])}</div>
+  <div class="rt-line"><label>De<input type="time" class="rt-s" value="${esc(r.start ?? '')}"></label><label>a<input type="time" class="rt-e" value="${esc(r.end ?? '')}"></label><label>Intensidad<select class="rt-i">${Object.entries(INTENS).map(([k, v]) => `<option value="${k}" ${(r.intensity ?? 'media') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label><button type="button" class="x" data-rtdel="${i}" aria-label="Quitar actividad">×</button></div></div>`;
+const routineEditor = (rs) => `<div class="routine" id="routine">${(rs?.length ? rs : []).map(routineRow).join('')}</div><button type="button" class="btn" id="rt-add">${icon('plus')} Añadir actividad fija</button>`;
+function readRoutine(root = document) {
+  return [...root.querySelectorAll('.rt')].map((el) => ({ name: el.querySelector('.rt-name').value.trim(), days: pickedDays('rt-d' + el.dataset.i, el), start: el.querySelector('.rt-s').value || null, end: el.querySelector('.rt-e').value || null, intensity: el.querySelector('.rt-i').value })).filter((r) => r.name && r.days.length);
+}
+function wireRoutine(root = document) {
+  const box = root.querySelector('#routine'); if (!box) return;
+  const redraw = (rs) => { box.innerHTML = rs.map(routineRow).join(''); wire(); };
+  const wire = () => box.querySelectorAll('[data-rtdel]').forEach((b) => (b.onclick = () => redraw(readRoutine(root).filter((_, i) => i !== Number(b.dataset.rtdel)))));
+  root.querySelector('#rt-add').onclick = () => redraw([...readRoutineAll(root), { days: [], intensity: 'media' }]);
+  wire();
+}
+// Como readRoutine pero sin descartar las filas a medio rellenar (para no perderlas al añadir otra).
+const readRoutineAll = (root) => [...root.querySelectorAll('.rt')].map((el) => ({ name: el.querySelector('.rt-name').value, days: pickedDays('rt-d' + el.dataset.i, el), start: el.querySelector('.rt-s').value, end: el.querySelector('.rt-e').value, intensity: el.querySelector('.rt-i').value }));
+const routineTxt = (rs) => (rs ?? []).map((r) => `${r.name} (${daysTxt(r.days)}${r.start ? ` ${r.start}${r.end ? '–' + r.end : ''}` : ''})`).join(' · ');
 const LEVELS = { principiante: ['Principiante', 'Empiezo o llevo menos de un año entrenando con regularidad.'], intermedio: ['Intermedio', 'Entreno con regularidad desde hace 1–3 años y he hecho pruebas o controles.'], avanzado: ['Avanzado', 'Más de 3 años entrenando de forma estructurada y compitiendo o preparando pruebas.'] };
 function renderQuestionnaire(edit = false) {
   const p = me.profile ?? {}, yr = new Date().getFullYear();
@@ -80,11 +99,14 @@ function renderQuestionnaire(edit = false) {
     <label>Altura (cm)<input id="q-h" type="number" inputmode="decimal" min="120" max="230" value="${p.height_cm ?? ''}" required></label>
     <label>Peso (kg)<input id="q-w" type="number" inputmode="decimal" step="0.1" min="35" max="200" value="${p.weight_kg ?? ''}" required></label></div></fieldset>
    <fieldset><legend>4 · ¿Qué días puedes entrenar?</legend><p class="muted">Marca tus días de entreno; los demás serán de descanso. Puedes cambiarlo cuando quieras.</p>${dayPicker('q-day', p.training_days ?? [1, 2, 4, 6])}</fieldset>
+   <fieldset><legend>5 · Tu semana deportiva (opcional)</legend><p class="muted">Actividades que ya haces cada semana y que no cambian: barre los lunes, hockey martes y jueves de 20:00 a 21:00… Se tendrán en cuenta al planificar.</p>${routineEditor(p.routine)}</fieldset>
    <button class="btn primary" type="submit">${edit ? 'Guardar' : 'Empezar'}</button>${edit ? '<button class="btn" type="button" id="q-cancel">Cancelar</button>' : ''}
   </form></main>`;
   $('#q-cancel')?.addEventListener('click', () => render());
+  wireRoutine(app());
   $('#q').onsubmit = (e) => { e.preventDefault(); guard(async () => {
     await db.saveQuestionnaire({ goal: $('#q-goal').value, level: $('input[name=lvl]:checked').value, sex: $('#q-sex').value, birth_year: Number($('#q-born').value), height_cm: Number($('#q-h').value), weight_kg: Number($('#q-w').value), training_days: (() => { const d = pickedDays('q-day'); if (!d.length) throw Error('Marca al menos un día de entreno.'); return d; })() });
+    await db.saveRoutine(readRoutine(app()));
     toast('Perfil guardado'); await start();
   }); };
 }
@@ -132,6 +154,7 @@ async function render() {
   app().innerHTML = `<main class="screen">${body}</main>${tabs()}`;
   bind();
   if (v === 'profile') { stravaBox(); garminBox(); }
+  wireRoutine(app());
 }
 
 function bind() {
@@ -239,7 +262,7 @@ async function viewAthlete() {
 // Lo que el motor ha aprendido de este deportista, resumido para Claude (sin datos de Strava).
 function planContext(a, D) {
   const now = D.now, r = readiness(D.well, now), w = weekly(D.acts, now), ms = muscleState(D.sessions, D.acts, now);
-  const c = { objetivo: goalOf(a).name, dias_de_entreno: a.training_days?.length ? WEEKDAYS.filter(([n]) => a.training_days.includes(n)).map(([, , l]) => l) : null, recuperacion_hoy: r ? { veredicto: r.text, motivos: r.reasons } : null,
+  const c = { objetivo: goalOf(a).name, semana_deportiva_fija: (a.routine ?? []).map((r) => ({ actividad: r.name, dias: WEEKDAYS.filter(([n]) => (r.days ?? []).includes(n)).map(([, , l]) => l), de: r.start, a: r.end, intensidad: r.intensity })), dias_de_entreno: a.training_days?.length ? WEEKDAYS.filter(([n]) => a.training_days.includes(n)).map(([, , l]) => l) : null, recuperacion_hoy: r ? { veredicto: r.text, motivos: r.reasons } : null,
     carga_semanal_min: { esta_semana: Math.round(w.current.minutes), media_anterior: w.base ? Math.round(w.base) : null, ultimas: w.weeks.map((x) => Math.round(x.minutes)) },
     musculos_cargados: ms ? Object.entries(ms).filter(([, v]) => v.level === 'over' || v.level === 'loaded').map(([k, v]) => `${k}: ${v.level === 'over' ? 'sobrecarga' : 'cargado'} (${n1(v.ratio)}×)`) : [] };
   if (D.m) {
@@ -340,8 +363,10 @@ async function calendarFor(list, canEdit) {
   const all = (await Promise.all(list.map(async (a) => (await db.sessions(a.id, from, to)).map((s) => ({ ...s, who: a })))) ).flat();
   const many = list.length > 1;
   const daysHtml = [...Array(7)].map((_, i) => {
-    const d = addDays(from, i), xs = all.filter((s) => s.date === d).sort((a, b) => (a.time ?? '').localeCompare(b.time ?? ''));
+    const d = addDays(from, i), wd = i + 1, xs = all.filter((s) => s.date === d).sort((a, b) => (a.time ?? '').localeCompare(b.time ?? ''));
+    const fixed = list.flatMap((a) => (a.routine ?? []).filter((r) => (r.days ?? []).includes(wd)).map((r) => ({ ...r, who: a }))).sort((x, y) => (x.start ?? '').localeCompare(y.start ?? ''));
     return `<div class="day${d === now ? ' today' : ''}"><div class="day-h"><b>${cap(new Date(d + 'T12:00:00').toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric' }).replace('.', ''))}</b>${canEdit ? `<button class="add" data-act="newSession" data-date="${d}" aria-label="Añadir sesión el ${dShort(d)}">${icon('plus')}</button>` : ''}</div>
+    ${fixed.map((r) => `<div class="sess fixed">${many ? `<span class="who">${esc(r.who.name)}</span>` : ''}<b>${esc(r.name)}</b><small>${r.start ? esc(r.start) + (r.end ? '–' + esc(r.end) : '') + ' · ' : ''}Fija · ${esc(INTENS[r.intensity] ?? '')}</small></div>`).join('')}
     ${xs.map((s) => `<button class="sess ${s.status}" data-act="editSession" data-id="${s.id}" data-aid="${s.who.id}">${many ? `<span class="who">${esc(s.who.name)}</span>` : ''}<b>${esc(s.name)}</b><small>${s.time ? esc(s.time) + ' · ' : ''}${s.status === 'completed' ? 'Hecha' : 'Planificada'}${s.garmin_id ? ' · Garmin' : ''}${s.strava_id && s.who.user_id === me.id ? ' · Strava' : ''}</small></button>`).join('') || '<p class="empty">—</p>'}</div>`;
   }).join('');
   return `<div class="weeknav"><button class="btn" data-week="-1">‹ Anterior</button><b>${dShort(from)} – ${dShort(to)}</b><button class="btn" data-week="1">Siguiente ›</button></div><section class="week">${daysHtml}</section>`;
@@ -362,6 +387,7 @@ async function testsFor(a) {
   const top = `<section class="card form"><h2>Objetivo</h2><label>Tipo<select id="f-goal">${goalOptions(a.goal ?? 'aena_h')}</select></label><label>Nombre de la prueba<input id="f-exam" value="${esc(a.exam_name ?? '')}"></label><label>Fecha del examen<input type="date" id="f-date" value="${esc(a.exam_date ?? '')}"></label><label class="check"><input type="checkbox" id="f-conf" ${a.exam_date_confirmed ? 'checked' : ''}> Fecha confirmada</label>
    <h2>Deportista</h2><div class="grid3"><label>Nivel<select id="f-level"><option value="">—</option>${Object.entries(LEVELS).map(([k, [t]]) => `<option value="${k}" ${a.level === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label><label>Sexo<select id="f-sex"><option value="">—</option><option value="hombre" ${a.sex === 'hombre' ? 'selected' : ''}>Hombre</option><option value="mujer" ${a.sex === 'mujer' ? 'selected' : ''}>Mujer</option></select></label><label>Año de nacimiento<input id="f-born" type="number" value="${a.birth_year ?? ''}"></label>
    <label>Altura (cm)<input id="f-h" type="number" value="${a.height_cm ?? ''}"></label><label>Peso (kg)<input id="f-w" type="number" step="0.1" value="${a.weight_kg ?? ''}"></label></div><label>Días de entreno (los demás, descanso)${dayPicker('f-day', a.training_days)}</label>
+   <h2>Semana deportiva</h2><p class="muted">Actividades fijas que ya hace cada semana. Se tienen en cuenta al planificar.</p>${routineEditor(a.routine)}
    <button class="btn primary" data-act="saveAthlete" data-aid="${a.id}">Guardar</button></section>`;
   if (G.kind === 'endurance') return top + danger + `<section class="card"><p class="muted">${esc(G.name)}: ${G.legs.map(([sp, d]) => `${SPORT[sp].toLowerCase()} ${(d / 1000).toLocaleString('es-ES', { maximumFractionDigits: 3 })} km`).join(' · ')}. Sin controles: la previsión sale de sus actividades del reloj.</p></section>`;
   return top + `<h2 class="sec">Pruebas y baremo</h2><p class="muted pad">La nota es lineal: la marca del 5 y la del 10. Para el 1500, en segundos (4:37 = 277).</p>
@@ -383,7 +409,7 @@ function viewProfile() {
   const ios = /iPhone|iPad/.test(navigator.userAgent), standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   return `<header class="top"><h1>Perfil</h1>${modeSwitch()}</header><section class="card"><p><b>${esc(me.name)}</b></p><p class="muted">${esc(me.email)} · ${me.role === 'admin' ? (mode() === 'coach' ? 'Entrenador (admin) · vista de entrenador' : 'Vista de deportista: tu entreno, tu Strava y tu Garmin') : 'Deportista'}</p></section>
   ${me.role === 'admin' && mode() === 'coach' && self ? '<section class="card"><p class="muted">Para conectar tu Strava y tu Garmin, cambia a <b>Deportista</b> (arriba): se enlazan solo a tu ficha de deportista.</p></section>' : ''}
-  ${mode() === 'athlete' ? `<section class="card row c-act"><div class="grow"><b>Tus datos</b><p class="muted">${esc([GOALS[me.profile?.goal]?.name, LEVELS[me.profile?.level]?.[0], me.profile?.height_cm ? me.profile.height_cm + ' cm' : null, me.profile?.weight_kg ? me.profile.weight_kg + ' kg' : null].filter(Boolean).join(' · ') || 'Sin rellenar')}</p></div><button class="btn" data-act="editData">Editar</button></section>` : ''}
+  ${mode() === 'athlete' ? `<section class="card row c-act"><div class="grow"><b>Tus datos</b><p class="muted">${esc([GOALS[me.profile?.goal]?.name, LEVELS[me.profile?.level]?.[0], me.profile?.height_cm ? me.profile.height_cm + ' cm' : null, me.profile?.weight_kg ? me.profile.weight_kg + ' kg' : null, me.profile?.training_days?.length ? 'entrena ' + daysTxt(me.profile.training_days) : null].filter(Boolean).join(' · ') || 'Sin rellenar')}</p>${me.profile?.routine?.length ? `<p class="muted">Semana deportiva: ${esc(routineTxt(me.profile.routine))}</p>` : ''}</div><button class="btn" data-act="editData">Editar</button></section>` : ''}
   ${conn}
   ${standalone ? '' : `<section class="card"><h2>Instálala en tu iPhone</h2><ol class="steps"><li>Abre esta página en <b>Safari</b>.</li><li>Pulsa <b>Compartir</b> (el cuadrado con la flecha).</li><li>Elige <b>Añadir a pantalla de inicio</b> y pulsa <b>Añadir</b>.</li></ol>${ios ? '' : '<p class="muted">En Android: menú ⋮ → Instalar aplicación.</p>'}</section>`}
   ${db.mode === 'demo' ? `<section class="card"><p><b>Modo de prueba</b>: sin nube configurada. Los datos solo están en este navegador.</p><button class="btn" data-act="resetDemo">Volver a los datos de ejemplo</button></section>` : ''}
@@ -518,7 +544,7 @@ const ACTIONS = {
     const goal = $('#f-goal')?.value, a = athletes.find((x) => x.id === aid);
     if (goal && goal !== a.goal) { await db.updateAthlete(aid, { goal }); if (GOALS[goal].template && !(await db.tests(aid)).length) await db.seedTests(aid, GOALS[goal].template); }
     const num = (id) => { const v = $(id)?.value; return v === '' || v == null ? null : Number(v); };
-    await db.updateAthlete(aid, { level: $('#f-level')?.value || null, sex: $('#f-sex')?.value || null, birth_year: num('#f-born'), height_cm: num('#f-h'), weight_kg: num('#f-w'), training_days: (() => { const d = pickedDays('f-day'); return d.length ? d : null; })(), days_per_week: pickedDays('f-day').length || null });
+    await db.updateAthlete(aid, { level: $('#f-level')?.value || null, sex: $('#f-sex')?.value || null, birth_year: num('#f-born'), height_cm: num('#f-h'), weight_kg: num('#f-w'), training_days: (() => { const d = pickedDays('f-day'); return d.length ? d : null; })(), days_per_week: pickedDays('f-day').length || null, ...($('#routine') ? { routine: readRoutine(app()) } : {}) });
     await db.updateAthlete(aid, { exam_name: $('#f-exam').value.trim() || null, exam_date: $('#f-date').value || null, exam_date_confirmed: $('#f-conf').checked }); toast('Guardado'); await refresh(); },
   async addTest({ aid }) { const tests = await db.tests(aid); await db.saveTest({ athlete_id: aid, key: 'prueba' + (tests.length + 1), name: 'Nueva prueba', unit: 'reps', at5: 0, at10: 10, protocol: '', sort: tests.length }); await render(); },
   async delTest({ id }) { if (!(await ask('Borrar prueba', 'Sus controles dejarán de contar.', { ok: 'Borrar', danger: true }))) return; await db.deleteTest(id); await render(); },
@@ -551,7 +577,7 @@ const ACTIONS = {
   async proposeWeek({ aid }) {
     const a = athletes.find((x) => x.id === aid), today = todayISO(), nextMon = addDays(monday(today), 7);
     const d = dialog(`Planificación para ${a.name}`, `<div class="grid2"><label>Desde<input type="date" id="pw-start" value="${nextMon}" min="${today}"></label><label>Hasta<input type="date" id="pw-end" value="${addDays(nextMon, 6)}" min="${today}"></label></div>
-      <p class="muted">Días de entreno: <b>${esc(daysTxt(a.training_days) ?? 'sin definir (ponlos en su ficha → Objetivo)')}</b>. Los demás se dejan de descanso. Máximo 4 semanas.</p>
+      <p class="muted">Días de entreno: <b>${esc(daysTxt(a.training_days) ?? 'sin definir (ponlos en su ficha → Objetivo)')}</b>. Los demás se dejan de descanso. Máximo 4 semanas.</p>${a.routine?.length ? `<p class="muted">Actividades fijas: <b>${esc(routineTxt(a.routine))}</b>.</p>` : ''}
       <p class="muted">Claude usa lo que el motor ha aprendido de ${esc(a.name)}, sus actividades de Garmin de las últimas 8 semanas, su recuperación y lo ya planificado. Los datos de Strava no se envían (su acuerdo no lo permite).</p><div id="pw-out"></div>`, async (dd) => {
       const sel = [...dd.querySelectorAll('[data-pw]:checked')].map((x) => d.plan.sesiones[Number(x.dataset.pw)]);
       if (!d.plan) throw Error('Primero pide la propuesta.'); if (!sel.length) throw Error('Marca al menos una sesión.');

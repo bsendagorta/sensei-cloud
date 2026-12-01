@@ -22,6 +22,7 @@ Reglas:
 - Básate solo en los datos que recibes: nivel, objetivo, días disponibles, recuperación (VFC, sueño, Body Battery), fatiga por músculo, carga semanal reciente, lo que ha aprendido el motor (nivel por prueba, tendencias, puntos débiles, qué contexto le ayuda o le penaliza) y sus mejores actividades del reloj.
 - No supongas mejoras que no estén demostradas. Si faltan datos, dilo en el resumen y propón cómo medirlos (un control o un test) en vez de inventar.
 - Respeta los días de entreno del deportista: pon sesiones SOLO en esos días de la semana; el resto son de descanso (no propongas nada). Si no hay días definidos, usa como máximo «dias_por_semana» sesiones con carga por semana.
+- La «semana_deportiva_fija» (en motor_sensei) son actividades que el deportista ya hace cada semana (p. ej. barre, hockey) en esos días y horas: cuéntalas como carga real, no pongas otra sesión a la misma hora, evita trabajo duro de las mismas piernas o del mismo grupo muscular el día de antes de una actividad fija de intensidad alta, y menciónalas en el resumen. No las incluyas como sesiones nuevas.
 - Las sesiones ya planificadas son fijas (las pone el entrenador de carrera u otro entrenador): no las dupliques ni las cambies; complétalas.
 - Progresión prudente: la carga semanal no debe subir más de un 10 % sobre la media reciente; si la recuperación es mala o hay músculos en sobrecarga, baja la intensidad.
 - Nivel principiante: sesiones cortas, técnica y explicaciones sencillas. Avanzado: más especificidad.
