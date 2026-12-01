@@ -195,12 +195,16 @@ export function efforts(acts) {
     const base = sp.split('_')[0], indoor = sp.includes('_');
     const secs = valid(a.minutes) ? a.minutes * 60 : null;
     if (secs && !(base === 'bike' && indoor)) out.push({ sport: base, date: a.date, d: a.distance, t: secs, src: 'actividad', id: a.id, name: a.name });
-    // Carrera con vueltas: el mejor tramo continuo de 1, 2, 3, 5 y 10 km (así se mide el ritmo a varias distancias en cada sesión).
+    // Carrera con vueltas: cada serie de trabajo (≥ 300 m) es una medida, y también el mejor tramo continuo de 1, 2, 3, 5 y 10 km
+    // sin contar calentamiento, recuperaciones ni vuelta a la calma.
     if (base === 'run' && Array.isArray(a.laps) && a.laps.length > 1) {
+      const work = (l) => !/WARMUP|RECOVERY|COOLDOWN|REST/i.test(l.intensity ?? '');
       const ls = a.laps.filter((l) => valid(l.distance) && valid(l.seconds) && l.distance > 0 && l.seconds > 0);
+      const interval = ls.some((l) => /RECOVERY|REST/i.test(l.intensity ?? ''));
+      if (interval) for (const l of ls) if (work(l) && l.distance >= 300 && l.seconds / l.distance > 2.3) out.push({ sport: 'run', date: a.date, d: l.distance, t: l.seconds, src: 'serie', id: a.id, name: a.name });
       for (const W of [1000, 2000, 3000, 5000, 10000]) {
         let best = null;
-        for (let i = 0; i < ls.length; i++) { let d = 0, t = 0; for (let j = i; j < ls.length; j++) { d += ls[j].distance; t += ls[j].seconds; if (d >= W) { if (d <= W * 1.25 && (!best || t / d < best.t / best.d)) best = { d, t }; break; } } }
+        for (let i = 0; i < ls.length; i++) { if (!work(ls[i])) continue; let d = 0, t = 0; for (let j = i; j < ls.length && work(ls[j]); j++) { d += ls[j].distance; t += ls[j].seconds; if (d >= W) { if (d <= W * 1.25 && (!best || t / d < best.t / best.d)) best = { d, t }; break; } } }
         if (best && (!secs || best.d < a.distance - 200) && best.t / best.d > 2.3) out.push({ sport: 'run', date: a.date, d: best.d, t: best.t, src: 'tramo', id: a.id, name: a.name });
       }
     }
@@ -223,11 +227,25 @@ export function learnK(effs, sport, now, days_ = 180) {
   return { k, learned: true, n: best.length, r2 };
 }
 
+// Corrección de las series: una serie con descanso es más rápida de lo que darías de continuo. Cuánto, se aprende de cada
+// deportista comparando sus esfuerzos continuos con lo que predecían sus series de las 3 semanas anteriores (mediana).
+export function learnRepFactor(effs, sport, k, date) {
+  const reps = effs.filter((e) => e.sport === sport && e.src === 'serie' && e.date <= date), rs = [];
+  for (const c of effs.filter((e) => e.sport === sport && e.src !== 'serie' && e.date <= date && e.d >= 1000)) {
+    const prior = reps.filter((r) => r.date <= c.date && days(r.date, c.date) <= 21 && r.d >= c.d * 0.2);
+    if (!prior.length) continue;
+    const pred = Math.min(...prior.map((r) => r.t * Math.pow(c.d / r.d, k)));
+    const ratio = c.t / pred; if (ratio > 0.85 && ratio < 1.4) rs.push(ratio);
+  }
+  if (rs.length < 2) return { f: 1.04, learned: false, n: rs.length };
+  const v = rs.sort((x, y) => x - y), m = v.length >> 1, med = v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+  return { f: Math.min(1.2, Math.max(1, med)), learned: true, n: rs.length };
+}
 // Nivel en una distancia a una fecha: el mejor equivalente de las últimas 6 semanas (esfuerzos de al menos 1/4 de la distancia).
-function levelAt(effs, sport, D, k, date, win = 42) {
+function levelAt(effs, sport, D, k, date, win = 42, f = 1) {
   const xs = effs.filter((e) => e.sport === sport && e.date <= date && days(e.date, date) <= win && e.d >= D * 0.25);
   let best = null;
-  for (const e of xs) { const eq = e.t * Math.pow(D / e.d, k); if (!best || eq < best.eq) best = { eq, from: e }; }
+  for (const e of xs) { const eq = e.t * Math.pow(D / e.d, k) * (e.src === 'serie' ? f : 1); if (!best || eq < best.eq) best = { eq, from: e }; }
   return best;
 }
 
@@ -235,10 +253,10 @@ export function endurance(goal, acts, now, eventDate) {
   const G = GOALS[goal]; if (!G || G.kind !== 'endurance') return null;
   const effs = efforts(acts), weeksLeft = eventDate ? Math.max(0, days(now, eventDate) / 7) : 0;
   const legs = G.legs.map(([sport, D]) => {
-    const K = learnK(effs, sport, now), cur = levelAt(effs, sport, D, K.k, now);
+    const K = learnK(effs.filter((e) => e.src !== 'serie'), sport, now), RF = learnRepFactor(effs, sport, K.k, now), cur = levelAt(effs, sport, D, K.k, now, 42, RF.f);
     // Serie semanal del nivel (16 semanas) para la tendencia y para comprobar el acierto.
     const series = [];
-    for (let w = 15; w >= 0; w--) { const d = addDays(now, -7 * w), l = levelAt(effs, sport, D, K.k, d); if (l) series.push({ date: d, eq: l.eq }); }
+    for (let w = 15; w >= 0; w--) { const d = addDays(now, -7 * w), l = levelAt(effs, sport, D, K.k, d, 42, RF.f); if (l) series.push({ date: d, eq: l.eq }); }
     let slope = null;
     if (series.length >= 4) {
       const xs = series.map((s) => days(series[0].date, s.date) / 7), ys = series.map((s) => s.eq), mx = xs.reduce((a, b) => a + b, 0) / xs.length, my = ys.reduce((a, b) => a + b, 0) / ys.length;
@@ -259,7 +277,7 @@ export function endurance(goal, acts, now, eventDate) {
     const recent = acts.filter((a) => sportOf(a.type)?.startsWith(sport) && days(a.date, now) >= 0 && days(a.date, now) < 28);
     const weekKm = recent.reduce((s, a) => s + (valid(a.distance) ? a.distance : 0), 0) / 4000, weekN = recent.length / 4;
     const longest = acts.filter((a) => sportOf(a.type)?.startsWith(sport) && days(a.date, now) >= 0 && days(a.date, now) < 42).reduce((m, a) => Math.max(m, valid(a.distance) ? a.distance : 0), 0);
-    return { sport, D, k: K, now: cur, proj, slope, series, checks, weekKm, weekN, longest, target: VOLUME[goal]?.[sport] ?? null };
+    return { sport, D, k: K, rep: RF, now: cur, proj, slope, series, checks, weekKm, weekN, longest, target: VOLUME[goal]?.[sport] ?? null };
   });
   // Total de carrera: cada segmento con su ajuste (aguas abiertas, ritmo sostenible en bici, correr tras la bici) y transiciones.
   const adj = (l, v) => (v == null ? null : l.sport === 'swim' && G.legs.length > 1 ? v * 1.05 : l.sport === 'bike' && G.legs.length > 1 ? v * (G.bikeK ?? 1) : l.sport === 'run' && G.legs.length > 1 ? v * (G.offBike ?? 1) : v);
