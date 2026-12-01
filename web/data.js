@@ -15,20 +15,25 @@ async function cloud() {
       // getSession lee la sesión guardada (rápido y sin bloquear); getUser podía quedarse esperando al refrescar el token.
       const { data } = await sb.auth.getSession(); const u = data.session?.user; if (!u) return null;
       const p = ok(await sb.from('profiles').select('*').eq('id', u.id).maybeSingle());
-      return { id: u.id, email: u.email, name: p?.name ?? u.email, role: p?.role ?? 'athlete' };
+      return { id: u.id, email: u.email, name: p?.name ?? u.email, role: p?.role ?? 'athlete', status: p?.status ?? 'pending' };
     },
     async signInGoogle() { ok(await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname } })); },
     async signIn(email) { ok(await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } })); },
     async signOut() { await sb.auth.signOut(); },
     // Nunca llamar a Supabase dentro del aviso (bloqueo interno de supabase-js): se aplaza con setTimeout.
     onAuth(cb) { sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT') setTimeout(() => cb(ev), 0); }); },
+    async pending() { return ok(await sb.from('profiles').select('id,email,name,status,created_at').neq('status', 'approved').order('created_at')); },
+    async review(uid, okay, goal) { return ok(await sb.rpc('review_user', { p_user: uid, p_ok: okay, p_goal: goal })); },
     async athletes() { return ok(await sb.from('athletes').select('*').order('name')); },
     async createAthlete(a, template) {
       const me = (await sb.auth.getSession()).data.session?.user;
       const row = ok(await sb.from('athletes').insert({ ...a, coach_id: me.id }).select().single());
-      const tests = (TEMPLATES[template]?.tests ?? []).map((t, i) => ({ ...t, athlete_id: row.id, sort: i }));
-      if (tests.length) ok(await sb.from('tests').insert(tests));
+      await this.seedTests(row.id, template);
       return row;
+    },
+    async seedTests(aid, template) {
+      const tests = (TEMPLATES[template]?.tests ?? []).map((t, i) => ({ ...t, athlete_id: aid, sort: i }));
+      if (tests.length) ok(await sb.from('tests').insert(tests));
     },
     async updateAthlete(id, patch) { return ok(await sb.from('athletes').update(patch).eq('id', id).select().single()); },
     async tests(aid) { return ok(await sb.from('tests').select('*').eq('athlete_id', aid).order('sort')); },
@@ -106,6 +111,9 @@ function demo() {
     async wellness() { return []; },
     async garminActivity() { return null; },
     async garminActivities() { return []; },
+    async pending() { return []; },
+    async review() { return {}; },
+    async seedTests() {},
     async strava() { throw Error('Strava solo funciona con la nube configurada.'); },
     reset() { localStorage.removeItem(KEY); },
   };

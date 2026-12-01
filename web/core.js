@@ -155,3 +155,130 @@ export function weekly(acts, now, weeks = 8) {
   const past = out.slice(0, -1).filter((w) => w.n), base = past.length ? past.reduce((a, w) => a + w.minutes, 0) / past.length : null;
   return { weeks: out, base, current: out.at(-1) };
 }
+
+// ══ Objetivos ══
+// «tests»: oposición con pruebas y baremo (controles). «endurance»: prueba de resistencia, sin controles:
+// el nivel sale de las actividades del reloj, distancia a distancia, y se aprende de cada deportista.
+export const GOALS = {
+  aena_h: { name: 'Bombero AENA · hombres', kind: 'tests', template: 'aena_h' },
+  custom: { name: 'Oposición · pruebas a medida', kind: 'tests', template: 'custom' },
+  tri_sprint: { name: 'Triatlón sprint', kind: 'endurance', legs: [['swim', 750], ['bike', 20000], ['run', 5000]], trans: 150, offBike: 1.04, bikeK: 1.0 },
+  tri_olimpico: { name: 'Triatlón olímpico', kind: 'endurance', legs: [['swim', 1500], ['bike', 40000], ['run', 10000]], trans: 180, offBike: 1.06, bikeK: 1.02 },
+  tri_media: { name: 'Triatlón media distancia', kind: 'endurance', legs: [['swim', 1900], ['bike', 90000], ['run', 21097]], trans: 300, offBike: 1.1, bikeK: 1.05 },
+  tri_larga: { name: 'Triatlón larga distancia', kind: 'endurance', legs: [['swim', 3800], ['bike', 180000], ['run', 42195]], trans: 480, offBike: 1.18, bikeK: 1.1 },
+  run_5k: { name: 'Carrera 5 km', kind: 'endurance', legs: [['run', 5000]] },
+  run_10k: { name: 'Carrera 10 km', kind: 'endurance', legs: [['run', 10000]] },
+  run_21k: { name: 'Media maratón', kind: 'endurance', legs: [['run', 21097]] },
+  run_42k: { name: 'Maratón', kind: 'endurance', legs: [['run', 42195]] },
+  bike_40k: { name: 'Contrarreloj 40 km en bici', kind: 'endurance', legs: [['bike', 40000]] },
+};
+export const goalOf = (a) => GOALS[a?.goal] ?? GOALS.aena_h;
+export const SPORT = { run: 'Carrera', bike: 'Bici', swim: 'Natación' };
+// Volumen orientativo por semana para cada objetivo (km). Es una referencia general, no un plan.
+const VOLUME = { tri_sprint: { swim: 3, bike: 60, run: 20 }, tri_olimpico: { swim: 5, bike: 120, run: 30 }, tri_media: { swim: 7, bike: 200, run: 40 }, tri_larga: { swim: 9, bike: 300, run: 50 },
+  run_5k: { run: 25 }, run_10k: { run: 35 }, run_21k: { run: 45 }, run_42k: { run: 60 }, bike_40k: { bike: 150 } };
+const DEFAULT_K = { run: 1.06, bike: 1.05, swim: 1.04 };
+
+export function sportOf(type = '') {
+  const t = String(type).toLowerCase();
+  if (/swim/.test(t)) return 'swim';
+  if (/cycl|bik|ride/.test(t)) return /indoor|virtual|spin/.test(t) ? 'bike_indoor' : 'bike';
+  if (/run|trail/.test(t)) return /treadmill/.test(t) ? 'run_treadmill' : 'run';
+  return null;
+}
+
+// Esfuerzos medidos: la actividad entera y, en carrera, el mejor tramo continuo de 3 km o más (por vueltas).
+export function efforts(acts) {
+  const out = [];
+  for (const a of acts) {
+    const sp = sportOf(a.type); if (!sp || !valid(a.distance) || a.distance <= 0) continue;
+    const base = sp.split('_')[0], indoor = sp.includes('_');
+    const secs = valid(a.minutes) ? a.minutes * 60 : null;
+    if (secs && !(base === 'bike' && indoor)) out.push({ sport: base, date: a.date, d: a.distance, t: secs, src: 'actividad', id: a.id, name: a.name });
+    if (base === 'run' && Array.isArray(a.laps) && a.laps.length > 2) {
+      const ls = a.laps.filter((l) => valid(l.distance) && valid(l.seconds) && l.distance > 0);
+      let best = null;
+      for (let i = 0; i < ls.length; i++) { let d = 0, t = 0; for (let j = i; j < ls.length; j++) { d += ls[j].distance; t += ls[j].seconds; if (d >= 3000) { if (!best || t / d < best.t / best.d) best = { d, t }; break; } } }
+      if (best && (!secs || best.d < a.distance - 200)) out.push({ sport: 'run', date: a.date, d: best.d, t: best.t, src: 'tramo', id: a.id, name: a.name });
+    }
+  }
+  return out;
+}
+
+// Exponente de fatiga personal: cuánto se te cae el ritmo al alargar la distancia (Riegel: T2 = T1 · (D2/D1)^k).
+// Se aprende de tus mejores esfuerzos en 3 o más distancias distintas; si no hay datos suficientes, el general.
+export function learnK(effs, sport, now, days_ = 180) {
+  const xs = effs.filter((e) => e.sport === sport && days(e.date, now) <= days_ && days(e.date, now) >= 0);
+  const edges = sport === 'swim' ? [100, 600, 1200, 2500, 1e9] : sport === 'bike' ? [5000, 20000, 45000, 90000, 1e9] : [1000, 4000, 8000, 16000, 1e9];
+  const best = [];
+  for (let i = 0; i < edges.length - 1; i++) { const b = xs.filter((e) => e.d >= edges[i] && e.d < edges[i + 1]).sort((p, q) => p.t / p.d - q.t / q.d)[0]; if (b) best.push(b); }
+  if (best.length < 3) return { k: DEFAULT_K[sport], learned: false, n: best.length };
+  const X = best.map((e) => Math.log(e.d)), Y = best.map((e) => Math.log(e.t)), mx = X.reduce((s, x) => s + x, 0) / X.length, my = Y.reduce((s, y) => s + y, 0) / Y.length;
+  const sxx = X.reduce((s, x) => s + (x - mx) ** 2, 0), k = X.reduce((s, x, i) => s + (x - mx) * (Y[i] - my), 0) / sxx;
+  const ss = Y.reduce((s, y) => s + (y - my) ** 2, 0), res = Y.reduce((s, y, i) => s + (y - (my + k * (X[i] - mx))) ** 2, 0), r2 = ss ? 1 - res / ss : 0;
+  if (!(r2 >= 0.9) || !(k >= 1.0 && k <= 1.2)) return { k: DEFAULT_K[sport], learned: false, n: best.length, r2 };
+  return { k, learned: true, n: best.length, r2 };
+}
+
+// Nivel en una distancia a una fecha: el mejor equivalente de las últimas 6 semanas (esfuerzos de al menos 1/4 de la distancia).
+function levelAt(effs, sport, D, k, date, win = 42) {
+  const xs = effs.filter((e) => e.sport === sport && e.date <= date && days(e.date, date) <= win && e.d >= D * 0.25);
+  let best = null;
+  for (const e of xs) { const eq = e.t * Math.pow(D / e.d, k); if (!best || eq < best.eq) best = { eq, from: e }; }
+  return best;
+}
+
+export function endurance(goal, acts, now, eventDate) {
+  const G = GOALS[goal]; if (!G || G.kind !== 'endurance') return null;
+  const effs = efforts(acts), weeksLeft = eventDate ? Math.max(0, days(now, eventDate) / 7) : 0;
+  const legs = G.legs.map(([sport, D]) => {
+    const K = learnK(effs, sport, now), cur = levelAt(effs, sport, D, K.k, now);
+    // Serie semanal del nivel (16 semanas) para la tendencia y para comprobar el acierto.
+    const series = [];
+    for (let w = 15; w >= 0; w--) { const d = addDays(now, -7 * w), l = levelAt(effs, sport, D, K.k, d); if (l) series.push({ date: d, eq: l.eq }); }
+    let slope = null;
+    if (series.length >= 4) {
+      const xs = series.map((s) => days(series[0].date, s.date) / 7), ys = series.map((s) => s.eq), mx = xs.reduce((a, b) => a + b, 0) / xs.length, my = ys.reduce((a, b) => a + b, 0) / ys.length;
+      const den = xs.reduce((a, x) => a + (x - mx) ** 2, 0); slope = den ? xs.reduce((a, x, i) => a + (x - mx) * (ys[i] - my), 0) / den : null;
+    }
+    // Hacia la prueba: solo la mitad de una mejora medida, y como mucho un 3 % al mes.
+    let proj = cur?.eq ?? null;
+    if (cur && valid(slope) && slope < 0) proj = cur.eq + Math.max(slope * weeksLeft * 0.5, -cur.eq * 0.03 * (weeksLeft / 4.3));
+    // ¿Acierta? Lo que se habría previsto hace 4 semanas para hoy, frente al nivel medido después.
+    const checks = [];
+    for (let i = 0; i < series.length; i++) {
+      const later = series.find((s) => days(series[i].date, s.date) >= 28); if (!later) continue;
+      const before = series.filter((s) => s.date <= series[i].date);
+      let sl = null; if (before.length >= 4) { const xs = before.map((s) => days(before[0].date, s.date) / 7), ys = before.map((s) => s.eq), mx = xs.reduce((a, b) => a + b, 0) / xs.length, my = ys.reduce((a, b) => a + b, 0) / ys.length, den = xs.reduce((a, x) => a + (x - mx) ** 2, 0); sl = den ? xs.reduce((a, x, j) => a + (x - mx) * (ys[j] - my), 0) / den : null; }
+      const wk = days(series[i].date, later.date) / 7, pred = series[i].eq + (valid(sl) && sl < 0 ? Math.max(sl * wk * 0.5, -series[i].eq * 0.03 * (wk / 4.3)) : 0);
+      checks.push({ date: later.date, pred, actual: later.eq, err: (later.eq - pred) / pred });
+    }
+    const recent = acts.filter((a) => sportOf(a.type)?.startsWith(sport) && days(a.date, now) >= 0 && days(a.date, now) < 28);
+    const weekKm = recent.reduce((s, a) => s + (valid(a.distance) ? a.distance : 0), 0) / 4000, weekN = recent.length / 4;
+    const longest = acts.filter((a) => sportOf(a.type)?.startsWith(sport) && days(a.date, now) >= 0 && days(a.date, now) < 42).reduce((m, a) => Math.max(m, valid(a.distance) ? a.distance : 0), 0);
+    return { sport, D, k: K, now: cur, proj, slope, series, checks, weekKm, weekN, longest, target: VOLUME[goal]?.[sport] ?? null };
+  });
+  // Total de carrera: cada segmento con su ajuste (aguas abiertas, ritmo sostenible en bici, correr tras la bici) y transiciones.
+  const adj = (l, v) => (v == null ? null : l.sport === 'swim' && G.legs.length > 1 ? v * 1.05 : l.sport === 'bike' && G.legs.length > 1 ? v * (G.bikeK ?? 1) : l.sport === 'run' && G.legs.length > 1 ? v * (G.offBike ?? 1) : v);
+  const sum = (f) => (legs.every((l) => f(l) != null) ? legs.reduce((s, l) => s + adj(l, f(l)), 0) + (G.trans ?? 0) : null);
+  const allChecks = legs.flatMap((l) => l.checks);
+  const mae = allChecks.length ? allChecks.reduce((s, c) => s + Math.abs(c.err), 0) / allChecks.length : null;
+  return { goal: G, legs, total: sum((l) => l.now?.eq ?? null), totalProj: sum((l) => l.proj), checks: allChecks, mae, conclusions: enduranceConclusions(G, legs, weeksLeft) };
+}
+
+export const hms = (s) => { if (!valid(s)) return '—'; s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60; return h ? `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}` : `${m}:${String(r).padStart(2, '0')}`; };
+export const paceTxt = (sport, secs, D) => { if (!valid(secs)) return '—'; if (sport === 'bike') return `${(D / 1000 / (secs / 3600)).toLocaleString('es-ES', { maximumFractionDigits: 1 })} km/h`; if (sport === 'swim') return `${hms((secs / D) * 100)} /100 m`; return `${hms((secs / D) * 1000)} /km`; };
+
+function enduranceConclusions(G, legs, weeksLeft) {
+  const out = [];
+  for (const l of legs) {
+    const name = SPORT[l.sport];
+    if (!l.now) { out.push({ level: 'watch', text: `${name}: sin esfuerzos recientes de al menos ${Math.round(l.D * 0.25 / 100) / 10} km. Sin ellos no hay previsión de este segmento.` }); continue; }
+    if (l.target && l.weekKm < l.target * 0.7) out.push({ level: 'watch', text: `${name}: ${l.weekKm.toLocaleString('es-ES', { maximumFractionDigits: 1 })} km/semana en las últimas 4 semanas; para ${G.name.toLowerCase()} se suele trabajar en torno a ${l.target} km (referencia general).` });
+    const needLong = l.sport === 'swim' ? 0.8 : l.sport === 'bike' ? 0.75 : G.legs.length > 1 ? 0.6 : 0.75;
+    if (l.longest < l.D * needLong && l.D >= 5000) out.push({ level: 'watch', text: `${name}: tu sesión más larga en 6 semanas es de ${(l.longest / 1000).toLocaleString('es-ES', { maximumFractionDigits: 1 })} km; la prueba pide ${(l.D / 1000).toLocaleString('es-ES', { maximumFractionDigits: 1 })} km.` });
+    if (valid(l.slope)) out.push({ level: l.slope < 0 ? 'good' : 'none', text: `${name}: ${l.slope < 0 ? `mejoras unos ${Math.abs(Math.round(l.slope))} s por semana en el equivalente a la distancia de la prueba` : 'sin mejora medida en las últimas semanas'}.` });
+    if (l.k.learned) out.push({ level: 'none', text: `${name}: tu exponente de fatiga es ${l.k.k.toLocaleString('es-ES', { maximumFractionDigits: 3 })} (aprendido de ${l.k.n} distancias; el general es ${DEFAULT_K[l.sport]}). ${l.k.k > DEFAULT_K[l.sport] + 0.01 ? 'Pierdes más ritmo que la media al alargar: falta fondo.' : l.k.k < DEFAULT_K[l.sport] - 0.01 ? 'Aguantas el ritmo mejor que la media al alargar: falta velocidad.' : 'Pierdes ritmo como la media al alargar.'}` });
+  }
+  return out;
+}

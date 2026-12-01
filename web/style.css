@@ -105,3 +105,6 @@ details summary{cursor:pointer;color:var(--fire);font-weight:600;font-size:14px;
 .conn{display:grid;gap:10px}.c-top{display:flex;gap:12px;align-items:center}.c-top b{font-size:16px}
 .c-logo{width:40px;height:40px;border-radius:10px;display:grid;place-items:center;font-weight:800;color:#fff;flex:none}.c-logo.strava{background:#fc4c02}.c-logo.garmin{background:#007cc3}
 .strava-btn{background:#fc4c02;color:#fff}.danger-t{color:var(--stop)}.c-act{flex-wrap:wrap}
+.req{display:grid;gap:10px}.req small{display:block}.dot.good{background:var(--go)}.dot.none{background:#6b7178}
+.factors{list-style:none;margin:0;padding:0;display:grid;gap:8px}.factors li{background:var(--card2);border-radius:10px;padding:9px 12px;font-size:14px}.factors li.up b{color:var(--go)}.factors li.down b{color:var(--warn)}
+.avg small{display:block;margin-top:2px}

@@ -40,3 +40,22 @@ console.log('Sensei nube: notas, formatos, nivel, tendencia, resumen y validaci�
   if (w.current.minutes !== 60 || w.base !== 120) throw Error('weekly');
   console.log('Previsión que aprende, estado de hoy y carga semanal verificados.');
 }
+
+// Objetivos de resistencia
+{
+  const { endurance, efforts, learnK, sportOf } = await import('../web/core.js');
+  if (sportOf('lap_swimming') !== 'swim' || sportOf('indoor_cycling') !== 'bike_indoor' || sportOf('track_running') !== 'run') throw Error('sportOf');
+  const acts = [];
+  const add = (date, type, km, min, laps) => acts.push({ id: date + type + km, date, type, distance: km * 1000, minutes: min, laps });
+  // Corredor con k ≈ 1,06: 5 km en 20:00 → 10 km ≈ 41:41
+  add('2026-11-28', 'running', 5, 20); add('2026-11-20', 'running', 10, 41.7); add('2026-11-10', 'running', 2, 7.5); add('2026-11-01', 'running', 21.1, 92);
+  add('2026-11-15', 'lap_swimming', 2, 36); add('2026-11-22', 'cycling', 60, 120);
+  const K = learnK(efforts(acts), 'run', '2026-12-01');
+  if (!K.learned || Math.abs(K.k - 1.06) > 0.03) throw Error('learnK ' + JSON.stringify(K));
+  const e = endurance('run_10k', acts, '2026-12-01', '2027-03-01');
+  if (!(e.total > 2400 && e.total < 2560)) throw Error('10 km previsto ' + e.total);
+  const t = endurance('tri_olimpico', acts, '2026-12-01', '2027-06-01');
+  if (!(t.total > 0) || t.legs.length !== 3) throw Error('triatlón');
+  if (endurance('tri_larga', [], '2026-12-01').total !== null) throw Error('sin datos, sin total');
+  console.log('Objetivos de resistencia: esfuerzos, exponente personal y previsión verificados.');
+}

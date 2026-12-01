@@ -1,5 +1,6 @@
 import { connect } from './data.js';
-import { TEMPLATES, SESSION_TYPES, nota, fmtValue, parseValue, days, addDays, monday, todayISO, level, gapText, summary, validateSession, lowerIsBetter, backtest, readiness, weekly } from './core.js';
+import { TEMPLATES, SESSION_TYPES, nota, fmtValue, parseValue, days, addDays, monday, todayISO, level, gapText, summary, validateSession, lowerIsBetter, backtest, readiness, weekly, GOALS, goalOf, endurance, hms, paceTxt, SPORT } from './core.js';
+import { conoceReady, conoceModel } from './engine.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -29,6 +30,7 @@ async function start() { if (starting) return starting; starting = start1().fina
 async function start1() {
   me = await db.me();
   if (!me) return renderLogin();
+  if (me.role !== 'admin' && me.status !== 'approved') return renderPending();
   athletes = await db.athletes();
   const self = athletes.find((a) => a.user_id === me.id);
   if (me.role !== 'admin') { S = { ...S, view: 'athlete', aid: self?.id ?? null }; }
@@ -45,6 +47,15 @@ function renderLogin(sent = false) {
   $('#login')?.addEventListener('submit', (e) => { e.preventDefault(); guard(async () => { await db.signIn($('#email').value.trim()); if (db.mode === 'cloud') renderLogin(true); }); });
   $('#google')?.addEventListener('click', () => guard(() => db.signInGoogle()));
   app().querySelectorAll('[data-demo]').forEach((b) => (b.onclick = () => guard(() => db.signIn(b.dataset.demo))));
+}
+
+// Cuenta nueva: espera a que el administrador la apruebe (la base de datos no le deja ver nada hasta entonces).
+function renderPending() {
+  app().innerHTML = `<main class="login"><div class="brand"><span class="flame"></span>Sensei</div>
+  <h1>${me.status === 'rejected' ? 'Acceso no aprobado' : 'Pendiente de aprobación'}</h1>
+  <p class="muted">${me.status === 'rejected' ? 'El administrador no ha aprobado el acceso de esta cuenta. Si crees que es un error, habla con él.' : `Has entrado como <b>${esc(me.email)}</b>. El administrador tiene que aprobar tu acceso; cuando lo haga, vuelve a abrir la app.`}</p>
+  <div class="row"><button class="btn" id="re">Comprobar de nuevo</button><button class="btn" id="out">Cerrar sesión</button></div></main>`;
+  $('#re').onclick = () => start(); $('#out').onclick = () => guard(() => db.signOut());
 }
 
 // ── Estructura: cabecera + contenido + barra inferior ──
@@ -87,30 +98,37 @@ function bind() {
 }
 
 // ── Equipo (admin) ──
+const goalOptions = (sel) => `<optgroup label="Oposición">${Object.entries(GOALS).filter(([, g]) => g.kind === 'tests').map(([k, g]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</optgroup><optgroup label="Resistencia (sin controles)">${Object.entries(GOALS).filter(([, g]) => g.kind === 'endurance').map(([k, g]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</optgroup>`;
 async function viewTeam() {
   const now = todayISO(), to = addDays(now, 14);
+  const pend = (await db.pending()).filter((p) => p.status === 'pending');
+  const reqs = pend.length ? `<h2 class="sec">Solicitudes de acceso</h2><section class="list">${pend.map((p) => `<div class="card req"><div><b>${esc(p.name || p.email)}</b><small class="muted">${esc(p.email)} · ${dShort(p.created_at.slice(0, 10))}</small></div>
+    <label>Objetivo<select id="goal-${p.id}">${goalOptions('aena_h')}</select></label><div class="row"><button class="btn primary" data-act="approve" data-uid="${p.id}">Aprobar</button><button class="btn danger-t" data-act="reject" data-uid="${p.id}">Rechazar</button></div></div>`).join('')}</section>` : '';
   const cards = await Promise.all(athletes.map(async (a) => {
     const [tests, controls, sessions, well, acts] = await Promise.all([db.tests(a.id), db.controls(a.id), db.sessions(a.id, now, to), db.wellness(a.id, addDays(now, -10)), db.garminActivities(a.id, addDays(now, -63))]);
     const sm = summary(tests, controls, now, a.exam_date), next = sessions.find((s) => s.status === 'planned');
-    const r = readiness(well, now), w = weekly(acts, now);
+    const r = readiness(well, now), w = weekly(acts, now), G = goalOf(a), E = G.kind === 'endurance' ? endurance(a.goal, acts, now, a.exam_date) : null;
     const left = a.exam_date ? days(now, a.exam_date) : null;
-    return `<button class="card athlete" data-open="${a.id}"><div class="a-top"><div><b>${esc(a.name)}</b><small>${esc(a.exam_name || 'Sin oposición')}${left != null ? ` · ${left} días` : ''}</small></div><span class="pill t-${tone(sm.avg)}">${sm.avg != null ? n1(sm.avg) : '—'}</span></div>
-     <div class="mini-bars">${sm.rows.map((r) => `<i class="t-${tone(r.l?.nota)}" style="height:${r.l?.nota != null ? Math.max(8, (Math.min(10, r.l.nota) - 4) / 6 * 100) : 8}%" title="${esc(r.t.name)}"></i>`).join('')}</div>
+    return `<button class="card athlete" data-open="${a.id}"><div class="a-top"><div><b>${esc(a.name)}</b><small>${esc(a.exam_name || G.name)}${left != null ? ` · ${left} días` : ''}</small></div>${E ? `<span class="pill">${hms(E.totalProj ?? E.total)}</span>` : `<span class="pill t-${tone(sm.avg)}">${sm.avg != null ? n1(sm.avg) : '—'}</span>`}</div>
+     ${E ? '' : `<div class="mini-bars">${sm.rows.map((r) => `<i class="t-${tone(r.l?.nota)}" style="height:${r.l?.nota != null ? Math.max(8, (Math.min(10, r.l.nota) - 4) / 6 * 100) : 8}%" title="${esc(r.t.name)}"></i>`).join('')}</div>`}
      ${r || w.base ? `<p class="a-state">${r ? `<span class="r-dot v-${r.verdict}"></span>${esc(r.text)}${r.stale ? ` (${dShort(r.date)})` : ''}` : ''}${w.base ? `<span class="muted"> · ${Math.round(w.current.minutes)} min esta semana (${paceVs(w)} % de lo habitual a estas alturas)</span>` : ''}</p>` : ''}
-     <p class="muted">${sm.weakest ? `Prioridad: ${esc(sm.weakest.t.name)} (${n1(sm.weakest.l.nota)})` : 'Sin controles todavía'}${next ? ` · Próxima: ${esc(next.name)} (${dShort(next.date)})` : ''}</p>${a.user_id ? '' : '<p class="tag">Aún no ha entrado</p>'}</button>`;
+     <p class="muted">${E ? esc(E.conclusions[0]?.text ?? 'Sin datos del reloj todavía') : sm.weakest ? `Prioridad: ${esc(sm.weakest.t.name)} (${n1(sm.weakest.l.nota)}) · último control` : 'Sin controles todavía'}${next ? ` · Próxima: ${esc(next.name)} (${dShort(next.date)})` : ''}</p>${a.user_id ? '' : '<p class="tag">Aún no ha entrado</p>'}</button>`;
   }));
-  return `<header class="top"><h1>Equipo</h1><button class="icon-btn" data-act="newAthlete" aria-label="Añadir deportista">${icon('plus')}</button></header>
+  return reqs + `<header class="top"><h1>Equipo</h1><button class="icon-btn" data-act="newAthlete" aria-label="Añadir deportista">${icon('plus')}</button></header>
   <section class="list">${cards.join('') || '<p class="muted pad">Añade tu primer deportista con el botón +. Puedes añadirte a ti mismo con tu email.</p>'}</section>`;
 }
 
 // ── Ficha de un deportista: la misma para el entrenador y para el propio deportista ──
 const MU = () => globalThis.SenseiMuscles;
 const slopeTxt = (t, sl) => { if (!Number.isFinite(sl)) return null; const u = t.unit === 'min:s' ? 's' : t.unit === 'reps' ? 'rep' : t.unit; const v = Math.abs(sl) < 0.05 ? 0 : sl; return `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toLocaleString('es-ES', { maximumFractionDigits: t.unit === 'reps' || t.unit === 'cm' ? 1 : 2 })} ${u}/semana`; };
-// Datos que comparten Hoy y Previsión (una sola carga por pantalla).
+// Todos los datos de la ficha, en una sola carga. El motor «Sensei te conoce» necesita el historial completo.
 async function athleteData(a) {
-  const now = todayISO();
-  const [tests, controls, sessions, well, acts] = await Promise.all([db.tests(a.id), db.controls(a.id), db.sessions(a.id, addDays(now, -42), addDays(now, 21)), db.wellness(a.id, addDays(now, -10)), db.garminActivities(a.id, addDays(now, -63))]);
-  return { now, tests, controls, sessions, well, acts, sm: summary(tests, controls, now, a.exam_date) };
+  const now = todayISO(), G = goalOf(a);
+  const [tests, controls, sessions, well, acts] = await Promise.all([db.tests(a.id), db.controls(a.id), db.sessions(a.id, '2025-01-01', addDays(now, 60)), db.wellness(a.id, addDays(now, -120)), db.garminActivities(a.id, '2025-01-01')]);
+  const D = { now, G, tests, controls, sessions, well, acts, sm: summary(tests, controls, now, a.exam_date) };
+  if (G.kind === 'endurance') D.end = endurance(a.goal, acts, now, a.exam_date);
+  else if (conoceReady(tests)) D.m = conoceModel(a, D, now);
+  return D;
 }
 function muscleState(sessions, acts, now) {
   const M = MU(); if (!M) return null;
@@ -124,80 +142,120 @@ const ready = (r) => !r ? `<section class="card ready none"><h2>Estado de hoy</h
 // La semana en curso está a medias: se compara con la parte proporcional de tu semana media (lunes = 1/7, domingo = 7/7).
 const paceVs = (w) => { if (!w.base) return null; const part = (days(w.current.from, todayISO()) + 1) / 7; return Math.round((w.current.minutes / (w.base * part)) * 100); };
 function weekBars(w) {
-  const max = Math.max(1, ...w.weeks.map((x) => x.minutes));
-  const vs = paceVs(w);
+  const max = Math.max(1, ...w.weeks.map((x) => x.minutes)), vs = paceVs(w);
   return `<section class="card"><div class="w-top"><h2>Carga semanal</h2><p class="muted">${Math.round(w.current.minutes)} min esta semana${vs != null ? ` · ${vs} % de lo habitual a estas alturas` : ''}</p></div>
    <div class="wbars">${w.weeks.map((x, i) => `<div class="wb${i === w.weeks.length - 1 ? ' now' : ''}" title="${dShort(x.from)}: ${Math.round(x.minutes)} min, ${x.n} actividades"><i style="height:${Math.max(3, (x.minutes / max) * 100)}%"></i><span>${dShort(x.from).split(' ')[0]}</span></div>`).join('')}</div>
    ${w.base ? `<p class="foot">Media de las semanas anteriores: ${Math.round(w.base)} min. Datos del reloj (Garmin).</p>` : '<p class="foot">Sin actividades del reloj.</p>'}</section>`;
+}
+// Nota media de hoy y al examen: del motor si lo hay; si no, del último control.
+function headline(D) {
+  if (D.m) { const ts = Object.values(D.m.tests).filter((t) => t.est), av = (f) => (ts.length ? ts.reduce((s, t) => s + Math.min(10, f(t)), 0) / ts.length : null); return { now: av((t) => t.now), exam: av((t) => t.exam ?? t.now) }; }
+  if (D.end) return null;
+  const exam = D.sm.rows.filter((r) => r.l?.examNota != null);
+  return { now: D.sm.avg, exam: exam.length ? exam.reduce((s, r) => s + Math.min(10, r.l.examNota), 0) / exam.length : null };
 }
 async function viewAthlete() {
   const a = athletes.find((x) => x.id === S.aid); if (!a) return '<p class="pad muted">Deportista no encontrado.</p>';
   const isSelf = a.user_id === me.id, coachOf = me.role === 'admin' && a.coach_id === me.id;
   // El admin ve a cualquier deportista en modo entrenador desde Equipo, y su propio entreno en modo deportista desde «Mi entreno».
-  const own = isSelf && (S.asSelf || !coachOf), coach = coachOf && !own, canEdit = coachOf || isSelf;
-  const subs = [['hoy', 'Hoy'], ['prev', 'Previsión'], ['cal', 'Calendario'], ['ctl', 'Controles'], ...(coach ? [['tests', 'Pruebas']] : [])];
+  const own = isSelf && (S.asSelf || !coachOf), coach = coachOf && !own, canEdit = coachOf || isSelf, G = goalOf(a);
+  // En la vista propia el calendario es la pestaña de abajo: aquí no se repite.
+  const subs = [['hoy', 'Hoy'], ['prev', 'Previsión'], ...(coach ? [['cal', 'Calendario']] : []), ...(G.kind === 'tests' ? [['ctl', 'Controles']] : []), ...(coach ? [['tests', G.kind === 'tests' ? 'Pruebas' : 'Objetivo']] : [])];
+  if (!subs.some(([k]) => k === S.sub)) S.sub = 'hoy';
   const now = todayISO();
-  const head = `<header class="top">${coach ? `<button class="icon-btn" data-nav="home" aria-label="Volver al equipo">${icon('back')}</button>` : ''}<div class="grow"><h1>${esc(own ? 'Hoy' : a.name)}</h1><small class="muted">${esc(cap(dLong(now)))}${own && coachOf ? ' · tu vista de deportista' : coach && isSelf ? ' · vista de entrenador' : ''}</small></div></header>
+  const head = `<header class="top">${coach ? `<button class="icon-btn" data-nav="home" aria-label="Volver al equipo">${icon('back')}</button>` : ''}<div class="grow"><h1>${esc(own ? 'Hoy' : a.name)}</h1><small class="muted">${esc(cap(dLong(now)))} · ${esc(a.exam_name || G.name)}</small></div></header>
   <div class="seg">${subs.map(([k, l]) => `<button data-sub="${k}" aria-selected="${S.sub === k}">${l}</button>`).join('')}</div>`;
   if (S.sub === 'cal') return head + (await calendarFor([a], canEdit));
   if (S.sub === 'ctl') return head + (await controlsFor(a));
   if (S.sub === 'tests' && coach) return head + (await testsFor(a));
   const D = await athleteData(a);
-  if (S.sub === 'prev') return head + previsionFor(a, D);
-  const { sm } = D, left = a.exam_date ? days(now, a.exam_date) : null;
-  const lanes = sm.rows.map(({ t, l }) => !l ? `<div class="tcard"><div class="tc-top"><h3>${esc(t.name)}</h3><span class="pill">—</span></div><p class="muted">Sin medir. Meta: ${esc(fmtValue(t, t.at10))}</p></div>` :
-    `<div class="tcard t-${tone(l.nota)}"><div class="tc-top"><h3>${esc(t.name)}</h3><span class="pill">${n1(Math.min(10, l.nota))}</span></div><b class="big">${esc(fmtValue(t, l.value))}</b>
-     <p class="muted">${esc(gapText(t, l.value))} · meta ${esc(fmtValue(t, t.at10))}</p><div class="bar"><i style="width:${Math.max(0, Math.min(100, (Math.min(10, l.nota) - 5) / 5 * 100))}%"></i></div>
-     <p class="foot">${l.estimated ? 'Estimado' : 'Control'} del ${dShort(l.date)} · ${l.onTrack === true ? '<span class="ok">al ritmo del 10</span>' : l.onTrack === false ? '<span class="no">por debajo del ritmo</span>' : 'sin tendencia medida'}${l.examNota != null && left ? ` · al examen ${n1(Math.min(10, l.examNota))}` : ''}</p></div>`).join('');
-  const next = D.sessions.filter((s) => s.status === 'planned' && s.date >= now).slice(0, 5);
-  const done = D.sessions.filter((s) => s.status === 'completed' && s.date <= now).slice(-4).reverse();
+  if (S.sub === 'prev') return head + (D.end ? enduranceView(a, D) : D.m ? conoceView(a, D) : previsionFor(a, D));
+  const left = a.exam_date ? days(now, a.exam_date) : null, h = headline(D);
+  const next = D.sessions.filter((s) => s.status === 'planned' && s.date >= now).slice(0, 3);
   const ms = muscleState(D.sessions, D.acts, now);
-  return head + `<section class="hero card"><div><p class="muted">${esc(a.exam_name || 'Oposición')}</p><b class="huge">${left != null ? left : '—'}</b><p class="muted">días para el examen${a.exam_date ? ` · ${dShort(a.exam_date)}${a.exam_date_confirmed ? '' : ' (provisional)'}` : ''}</p></div><div class="avg"><span>Nota media actual</span><b>${sm.avg != null ? n1(sm.avg) : '—'}</b></div></section>
+  const prio = D.m ? Object.values(D.m.tests).filter((t) => t.est).sort((x, y) => x.now - y.now)[0] : null;
+  const concl = D.end ? D.end.conclusions.slice(0, 3).map((c) => `<p><span class="dot ${c.level}"></span>${esc(c.text)}</p>`).join('')
+    : prio ? `<p><span class="dot watch"></span><b>Prioridad:</b> ${esc(prio.name)} (${n1(Math.min(10, prio.now))}).</p>` : D.sm.weakest ? `<p><span class="dot watch"></span><b>Prioridad:</b> ${esc(D.sm.weakest.t.name)} (${n1(D.sm.weakest.l.nota)}).</p>` : '';
+  const stale = G.kind === 'tests' && D.sm.stale.length ? `<p><span class="dot"></span><b>Toca medir:</b> ${esc(D.sm.stale.map((r) => r.t.name.toLowerCase()).join(', '))}.</p>` : '';
+  return head + `<section class="hero card"><div><p class="muted">${esc(a.exam_name || G.name)}</p><b class="huge">${left != null ? left : '—'}</b><p class="muted">días${a.exam_date ? ` · ${dShort(a.exam_date)}${a.exam_date_confirmed ? '' : ' (provisional)'}` : ' · sin fecha'}</p></div>
+   <div class="avg">${D.end ? `<span>Previsión hoy</span><b>${hms(D.end.total)}</b>` : `<span>Nota de hoy</span><b>${h?.now != null ? n1(h.now) : '—'}</b>${h?.exam != null ? `<small class="muted">al examen ${n1(h.exam)}</small>` : ''}`}</div></section>
   ${ready(readiness(D.well, now))}
-  ${sm.weakest || sm.stale.length ? `<section class="card concl">${sm.weakest ? `<p><span class="dot watch"></span><b>Prioridad:</b> ${esc(sm.weakest.t.name)} (${n1(sm.weakest.l.nota)}): ${esc(gapText(sm.weakest.t, sm.weakest.l.value).toLowerCase())} para el 10.</p>` : ''}${sm.stale.length ? `<p><span class="dot"></span><b>Toca medir:</b> ${esc(sm.stale.map((r) => r.t.name.toLowerCase()).join(', '))} (más de 3 semanas o nunca).</p>` : ''}</section>` : ''}
-  <h2 class="sec">Lo siguiente</h2><section class="card">${next.length ? `<ul class="agenda">${next.map((s) => `<li data-act="editSession" data-id="${s.id}" data-aid="${a.id}"><time>${s.date === now ? 'Hoy' : s.date === addDays(now, 1) ? 'Mañana' : cap(dShort(s.date))}${s.time ? ' · ' + esc(s.time) : ''}</time><b>${esc(s.name)}</b></li>`).join('')}</ul>` : '<p class="muted">Nada planificado en las próximas 3 semanas.</p>'}
-   ${canEdit ? `<div class="row act-row"><button class="btn primary" data-act="newSession" data-date="${now}">${icon('plus')} Planificar sesión</button><button class="btn" data-act="newControl" data-aid="${a.id}">Registrar control</button></div>` : ''}</section>
-  <h2 class="sec">Tu cuerpo</h2><section class="card">${ms ? MU().render(ms) : '<p class="muted">No se pudo cargar la silueta.</p>'}</section>
-  ${weekBars(weekly(D.acts, now))}
-  ${done.length ? `<h2 class="sec">Últimas sesiones</h2><section class="card"><ul class="agenda">${done.map((s) => `<li data-act="editSession" data-id="${s.id}" data-aid="${a.id}"><time>${cap(dShort(s.date))}${s.time ? ' · ' + esc(s.time) : ''}</time><b>${esc(s.name)}${s.garmin_id ? ' <small class="muted">· Garmin</small>' : ''}</b></li>`).join('')}</ul></section>` : ''}
-  <h2 class="sec">Camino al 10</h2><section class="tgrid">${lanes || '<p class="muted pad">Sin pruebas configuradas.</p>'}</section>`;
+  ${concl || stale ? `<section class="card concl">${concl}${stale}<button class="link" data-sub="prev">Ver previsión completa</button></section>` : ''}
+  <h2 class="sec">Lo siguiente</h2><section class="card">${next.length ? `<ul class="agenda">${next.map((s) => `<li data-act="editSession" data-id="${s.id}" data-aid="${a.id}"><time>${s.date === now ? 'Hoy' : s.date === addDays(now, 1) ? 'Mañana' : cap(dShort(s.date))}${s.time ? ' · ' + esc(s.time) : ''}</time><b>${esc(s.name)}</b></li>`).join('')}</ul>` : '<p class="muted">Nada planificado.</p>'}
+   ${canEdit ? `<div class="row act-row"><button class="btn primary" data-act="newSession" data-date="${now}">${icon('plus')} Planificar sesión</button>${G.kind === 'tests' ? `<button class="btn" data-act="newControl" data-aid="${a.id}">Registrar control</button>` : ''}</div>` : ''}</section>
+  <h2 class="sec">${own ? 'Tu cuerpo' : 'Su cuerpo'}</h2><section class="card">${ms ? MU().render(ms) : '<p class="muted">No se pudo cargar la silueta.</p>'}</section>
+  ${weekBars(weekly(D.acts, now))}`;
 }
 
-// ── Previsión: nota por prueba, en qué se basa y cómo de bien ha acertado hasta ahora ──
+// ── Previsión con «Sensei te conoce» (oposición AENA): el mismo motor que la app del Mac ──
+function conoceView(a, D) {
+  const m = D.m, h = headline(D), ts = ['endurance', 'pull', 'bench', 'rope', 'speed', 'flex'].map((id) => m.tests[id]).filter(Boolean);
+  const testOf = (id) => D.tests.find((t) => t.key === id) ?? { unit: m.tests[id]?.unit, key: id };
+  const fmt = (id, v) => fmtValue(testOf(id), v);
+  const card = (t) => {
+    const e = t.est, p = t.proj;
+    if (!e) return `<div class="card pv"><div class="tc-top"><h3>${esc(t.name)}</h3><span class="pill">—</span></div><p class="muted">Sin datos: haz un control o anota series.</p></div>`;
+    const st = Number.isFinite(e.slope) ? slopeTxt(testOf(t.id), e.slope) : null;
+    return `<div class="card pv t-${tone(t.now)}"><div class="tc-top"><h3>${esc(t.name)}</h3><span class="pill">${n1(Math.min(10, t.now))}</span></div>
+    <div class="pv-nums"><div><span>Hoy</span><b>${esc(fmt(t.id, e.value))}</b><small>entre ${esc(fmt(t.id, e.lo))} y ${esc(fmt(t.id, e.hi))}</small></div><div><span>Al examen</span><b>${t.exam != null ? n1(Math.min(10, t.exam)) : '—'}</b><small>${p?.onTrack === true ? 'al ritmo del 10' : p?.onTrack === false ? 'por debajo del ritmo' : 'sin tendencia firme'}</small></div></div>
+    <ul class="pv-why"><li><b>Evidencias:</b> ${e.n} (${esc(e.kinds.join(', ').toLowerCase())})${e.lastControl ? `; último control el ${dShort(e.lastControl.date ?? e.lastControl)}` : ''}.</li>
+     <li><b>Tendencia:</b> ${st ? `${st}${e.firm ? '' : ' (solo de series: indicio)'}` : 'faltan evidencias en el tiempo'}.</li>
+     ${p && Number.isFinite(p.need) && p.need ? `<li><b>Para el 10:</b> necesitas ${esc(slopeTxt(testOf(t.id), p.need))}.</li>` : ''}
+     ${e.bias ? `<li><b>Corrección aprendida:</b> ${e.bias > 0 ? '+' : ''}${n1(e.bias * 100)} % (lo que se ha desviado en tus controles).</li>` : ''}</ul></div>`;
+  };
+  const checks = m.checks.slice(-6).reverse();
+  const R = m.ridge, fs = (R?.active ? R.effects.filter((f) => Math.abs(f.delta) >= 1) : m.factors.all).filter((f) => f.delta !== null && Math.abs(f.delta) >= (R?.active ? 1 : 2));
+  const help = fs.filter((f) => f.delta > 0).sort((x, y) => y.delta - x.delta).slice(0, 4), hurt = fs.filter((f) => f.delta < 0).sort((x, y) => x.delta - y.delta).slice(0, 4);
+  const chip = (f, good) => `<li class="${good ? 'up' : 'down'}"><b>${good ? '▲' : '▼'} ${esc(f.label)}</b> <span class="muted">${n1(Math.abs(f.delta), 0)} %${R?.active ? '' : ' · indicio'}</span></li>`;
+  return `<section class="hero card"><div><p class="muted">Previsión al examen${a.exam_date ? ` · faltan ${days(D.now, a.exam_date)} días` : ''}</p><b class="huge">${h?.exam != null ? n1(h.exam) : '—'}</b><p class="muted">nota media prevista · hoy ${h?.now != null ? n1(h.now) : '—'}</p></div></section>
+  <section class="card learn"><h2>Cómo aprende Sensei</h2>
+   <p>Tu nivel de cada prueba es una media ponderada de tus evidencias: controles (lo que más pesa), equivalencias y series cortas de entreno, con más peso a lo reciente. Aprende tu curva en 30 s de tus parciales y cuánto pesan las series según lo que han acertado. Hacia el examen solo cuenta la mitad de una tendencia medida, y un control real manda sobre todo lo demás.</p>
+   <div class="learn-nums"><div><span>Comprobaciones</span><b>${m.checks.length}</b><small>previsto frente a hecho</small></div><div><span>Peso de las series</span><b>${n1(m.weights.seriesW)}</b><small>${m.weights.learned ? `aprendido en ${m.weights.n} comprobaciones` : `por defecto (aprende con 3; llevas ${m.weights.n})`}</small></div><div><span>Sesiones analizadas</span><b>${m.counts.runs + m.counts.strength}</b><small>${m.counts.runs} de carrera · ${m.counts.strength} de fuerza</small></div></div>
+   ${checks.length ? `<details><summary>¿Acierta? Últimas comprobaciones</summary><table class="bt"><thead><tr><th>Prueba</th><th>Preveía</th><th>Hiciste</th><th>Error</th></tr></thead><tbody>${checks.map((c) => { const t = m.tests[c.test]; const better = t.max > t.min ? c.err > 0 : c.err < 0; return `<tr><td>${esc(t.name)} · ${dShort(c.date)}</td><td>${esc(fmt(c.test, c.pred))}</td><td>${esc(fmt(c.test, c.actual))}</td><td class="${Math.abs(c.err) <= 0.03 ? 'ok' : better ? 'up' : 'no'}">${n1(Math.abs(c.err) * 100)} % ${better ? 'mejor' : 'peor'}</td></tr>`; }).join('')}</tbody></table></details>` : ''}
+  </section>
+  ${help.length || hurt.length ? `<section class="card learn"><h2>Lo que he aprendido de ti</h2><ul class="factors">${help.map((f) => chip(f, true)).join('')}${hurt.map((f) => chip(f, false)).join('')}</ul><p class="foot">Cómo rindes en series y controles según el contexto (sueño, VFC, doble sesión, piernas los días antes…). ${R?.active ? 'Patrones con datos suficientes.' : 'Con pocos datos: tómalo como indicio.'}</p></section>` : ''}
+  <section class="pv-grid">${ts.map(card).join('')}</section>`;
+}
+
+// ── Previsión para pruebas a medida (sin el motor de AENA): último control y tendencia, comprobada ──
 function spark(t, hist) {
   const pts = hist.filter((c) => Number.isFinite(Number(c.value))); if (pts.length < 2) return '';
   const xs = pts.map((c) => Date.parse(c.date)), ys = pts.map((c) => Math.min(10, nota(t, Number(c.value)) ?? 0));
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(5, ...ys), y1 = 10;
   const X = (x) => 4 + ((x - x0) / (x1 - x0 || 1)) * 232, Y = (y) => 52 - ((y - y0) / (y1 - y0 || 1)) * 46;
-  return `<svg class="spark" viewBox="0 0 240 58" role="img" aria-label="Evolución de la nota"><line x1="4" x2="236" y1="${Y(10)}" y2="${Y(10)}" class="ten"/><polyline points="${pts.map((c, i) => `${X(xs[i])},${Y(ys[i])}`).join(' ')}"/>${pts.map((c, i) => `<circle cx="${X(xs[i])}" cy="${Y(ys[i])}" r="3.2" class="${c.estimated ? 'est' : ''}"><title>${dShort(c.date)}: ${fmtValue(t, Number(c.value))}${c.estimated ? ' (estimado)' : ''}</title></circle>`).join('')}</svg>`;
+  return `<svg class="spark" viewBox="0 0 240 58" role="img" aria-label="Evolución de la nota"><line x1="4" x2="236" y1="${Y(10)}" y2="${Y(10)}" class="ten"/><polyline points="${pts.map((c, i) => `${X(xs[i])},${Y(ys[i])}`).join(' ')}"/>${pts.map((c, i) => `<circle cx="${X(xs[i])}" cy="${Y(ys[i])}" r="3.2" class="${c.estimated ? 'est' : ''}"><title>${dShort(c.date)}: ${fmtValue(t, Number(c.value))}</title></circle>`).join('')}</svg>`;
 }
 function previsionFor(a, D) {
-  const { sm, controls, now } = D, left = a.exam_date ? days(now, a.exam_date) : null;
-  const exam = sm.rows.filter((r) => r.l?.examNota != null), examAvg = exam.length ? exam.reduce((s, r) => s + Math.min(10, r.l.examNota), 0) / exam.length : null;
-  const allBt = sm.rows.flatMap(({ t }) => backtest(t, controls).rows);
-  const mae = allBt.length ? allBt.reduce((s, x) => s + Math.abs(x.errNota), 0) / allBt.length : null;
-  const half = Math.floor(allBt.length / 2), sorted = allBt.slice().sort((x, y) => x.date.localeCompare(y.date));
-  const m = (xs) => xs.reduce((s, x) => s + Math.abs(x.errNota), 0) / xs.length;
-  const early = allBt.length >= 4 ? m(sorted.slice(0, half)) : null, late = allBt.length >= 4 ? m(sorted.slice(half)) : null;
+  const { sm, controls, now } = D, h = headline(D);
   const cards = sm.rows.map(({ t, l }) => {
-    if (!l) return `<div class="card pv"><div class="tc-top"><h3>${esc(t.name)}</h3><span class="pill">—</span></div><p class="muted">Sin controles: no hay previsión. Haz un control para empezar.</p></div>`;
-    const bt = backtest(t, controls), st = slopeTxt(t, l.slope), real = l.history.filter((c) => !c.estimated).length;
+    if (!l) return `<div class="card pv"><div class="tc-top"><h3>${esc(t.name)}</h3><span class="pill">—</span></div><p class="muted">Sin controles todavía.</p></div>`;
+    const bt = backtest(t, controls), st = slopeTxt(t, l.slope);
     return `<div class="card pv t-${tone(l.nota)}"><div class="tc-top"><h3>${esc(t.name)}</h3><span class="pill">${n1(Math.min(10, l.nota))}</span></div>
-    <div class="pv-nums"><div><span>Ahora</span><b>${esc(fmtValue(t, l.value))}</b><small>${l.estimated ? 'estimado' : 'control'} del ${dShort(l.date)}</small></div><div><span>Al examen</span><b>${l.examNota != null ? n1(Math.min(10, l.examNota)) : '—'}</b><small>${st && l.examNota > l.nota + 0.05 ? 'con la mitad de tu tendencia' : 'igual que ahora: sin mejora demostrada'}</small></div></div>
-    ${spark(t, l.history)}
-    <ul class="pv-why"><li><b>Se basa en:</b> ${real} control${real === 1 ? '' : 'es'} real${real === 1 ? '' : 'es'}${l.history.length > real ? ` y ${l.history.length - real} estimado${l.history.length - real === 1 ? '' : 's'}` : ''}.</li>
-     <li><b>Tendencia:</b> ${st ? `${st} (controles de los últimos 120 días)` : 'todavía no medida: hacen falta 2 controles reales separados al menos 2 semanas'}.</li>
-     ${l.onTrack != null ? `<li><b>Ritmo para el 10:</b> ${l.onTrack ? 'vas al ritmo' : 'por debajo; hace falta ' + esc(slopeTxt(t, (t.at10 - l.value) / Math.max(1, left / 7)))}.</li>` : ''}
-     <li><b>Acierto:</b> ${bt.rows.length ? `en ${bt.rows.length} comprobación${bt.rows.length === 1 ? '' : 'es'}, error medio de ${n1(bt.mae)} puntos de nota` : 'aún sin comprobar (hace falta un segundo control)'}.</li></ul>
-    ${bt.rows.length ? `<details><summary>Previsto frente a real</summary><table class="bt"><thead><tr><th>Control</th><th>Previsto</th><th>Real</th><th>Error</th></tr></thead><tbody>${bt.rows.map((r) => `<tr><td>${dShort(r.date)}</td><td>${esc(fmtValue(t, r.predicted))}</td><td>${esc(fmtValue(t, r.actual))}</td><td class="${Math.abs(r.errNota) <= 0.3 ? 'ok' : r.errNota > 0 ? 'up' : 'no'}">${r.errNota > 0 ? '+' : ''}${n1(r.errNota)}</td></tr>`).join('')}</tbody></table></details>` : ''}</div>`;
+    <div class="pv-nums"><div><span>Ahora</span><b>${esc(fmtValue(t, l.value))}</b><small>${l.estimated ? 'estimado' : 'control'} del ${dShort(l.date)}</small></div><div><span>Al examen</span><b>${l.examNota != null ? n1(Math.min(10, l.examNota)) : '—'}</b><small>${st && l.examNota > l.nota + 0.05 ? 'con la mitad de tu tendencia' : 'sin mejora demostrada'}</small></div></div>
+    ${spark(t, l.history)}<ul class="pv-why"><li><b>Tendencia:</b> ${st ?? 'hacen falta 2 controles separados 2 semanas'}.</li><li><b>Acierto:</b> ${bt.rows.length ? `error medio ${n1(bt.mae)} puntos en ${bt.rows.length} comprobaciones` : 'aún sin comprobar'}.</li></ul></div>`;
   }).join('');
-  return `<section class="hero card"><div><p class="muted">Previsión al examen${left != null ? ` · faltan ${left} días` : ''}</p><b class="huge">${examAvg != null ? n1(examAvg) : '—'}</b><p class="muted">nota media prevista · ahora ${sm.avg != null ? n1(sm.avg) : '—'}</p></div></section>
-  <section class="card learn"><h2>Cómo aprende la previsión</h2>
-   <p>Cada vez que registras un control, la previsión se recalcula: la marca actual es tu último control real y la tendencia sale de tus controles de los últimos 120 días. Hacia el examen solo cuenta la mitad de la tendencia, y solo si es de mejora. No se suponen mejoras que no hayas demostrado.</p>
-   <p>Para saber si acierta, la app comprueba sus previsiones pasadas: con lo que sabía en cada control, qué habría previsto para el siguiente, y cuánto se equivocó.</p>
-   ${mae != null ? `<div class="learn-nums"><div><span>Comprobaciones</span><b>${allBt.length}</b></div><div><span>Error medio</span><b>${n1(mae)}</b><small>puntos de nota</small></div>${early != null ? `<div><span>Primeras → últimas</span><b>${n1(early)} → ${n1(late)}</b><small>${late < early - 0.05 ? 'acierta más con más controles' : late > early + 0.05 ? 'acierta menos: revisa los últimos controles' : 'acierto estable'}</small></div>` : ''}</div>` : '<p class="muted">Aún no hay dos controles reales de ninguna prueba para comprobar el acierto.</p>'}
-  </section>
-  <section class="pv-grid">${cards}</section>`;
+  return `<section class="hero card"><div><p class="muted">Previsión al examen</p><b class="huge">${h?.exam != null ? n1(h.exam) : '—'}</b><p class="muted">nota media prevista · ahora ${h?.now != null ? n1(h.now) : '—'}</p></div></section><section class="pv-grid">${cards}</section>`;
+}
+
+// ── Previsión para pruebas de resistencia: sin controles, distancia a distancia desde el reloj ──
+function enduranceView(a, D) {
+  const E = D.end, G = E.goal;
+  const leg = (l) => {
+    const pts = l.series, chart = pts.length >= 2 ? (() => { const ys = pts.map((p) => p.eq), y0 = Math.min(...ys), y1 = Math.max(...ys), X = (i) => 4 + (i / (pts.length - 1)) * 232, Y = (y) => 6 + ((y - y0) / (y1 - y0 || 1)) * 46;
+      return `<svg class="spark" viewBox="0 0 240 58" role="img" aria-label="Evolución del equivalente"><polyline points="${pts.map((p, i) => `${X(i)},${Y(p.eq)}`).join(' ')}"/>${pts.map((p, i) => `<circle cx="${X(i)}" cy="${Y(p.eq)}" r="2.6"><title>${dShort(p.date)}: ${hms(p.eq)}</title></circle>`).join('')}</svg>`; })() : '';
+    return `<div class="card pv"><div class="tc-top"><h3>${SPORT[l.sport]} · ${(l.D / 1000).toLocaleString('es-ES', { maximumFractionDigits: 3 })} km</h3><span class="pill">${l.now ? hms(l.now.eq) : '—'}</span></div>
+    ${l.now ? `<div class="pv-nums"><div><span>Hoy</span><b>${hms(l.now.eq)}</b><small>${esc(paceTxt(l.sport, l.now.eq, l.D))}</small></div><div><span>El día de la prueba</span><b>${hms(l.proj)}</b><small>${l.proj < l.now.eq - 1 ? 'con la mitad de tu mejora medida' : 'sin mejora demostrada'}</small></div></div>${chart}
+    <ul class="pv-why"><li><b>Sale de:</b> ${esc(l.now.from.name || 'actividad')} del ${dShort(l.now.from.date)} (${(l.now.from.d / 1000).toLocaleString('es-ES', { maximumFractionDigits: 2 })} km en ${hms(l.now.from.t)}${l.now.from.src === 'tramo' ? ', mejor tramo' : ''}).</li>
+     <li><b>Tu exponente de fatiga:</b> ${l.k.k.toLocaleString('es-ES', { maximumFractionDigits: 3 })} ${l.k.learned ? `(aprendido de ${l.k.n} distancias)` : `(general; aprende con 3 distancias, tienes ${l.k.n})`}.</li>
+     <li><b>Volumen:</b> ${l.weekKm.toLocaleString('es-ES', { maximumFractionDigits: 1 })} km/semana y ${l.weekN.toLocaleString('es-ES', { maximumFractionDigits: 1 })} sesiones${l.target ? ` (referencia: ${l.target} km)` : ''} · más larga en 6 semanas: ${(l.longest / 1000).toLocaleString('es-ES', { maximumFractionDigits: 1 })} km.</li></ul>`
+      : `<p class="muted">Sin esfuerzos recientes de al menos ${(l.D * 0.25 / 1000).toLocaleString('es-ES', { maximumFractionDigits: 1 })} km en las últimas 6 semanas.</p>`}</div>`;
+  };
+  return `<section class="hero card"><div><p class="muted">${esc(G.name)}${a.exam_date ? ` · faltan ${days(D.now, a.exam_date)} días` : ''}</p><b class="huge">${hms(E.totalProj ?? E.total)}</b><p class="muted">tiempo previsto el día de la prueba · hoy ${hms(E.total)}</p></div></section>
+  <section class="card learn"><h2>Cómo se calcula</h2>
+   <p>Sin controles: cada actividad del reloj es una medida. Para cada segmento se toma tu mejor esfuerzo de las últimas 6 semanas y se lleva a la distancia de la prueba con tu propio exponente de fatiga, aprendido de cómo se te cae el ritmo al alargar la distancia. ${G.legs.length > 1 ? 'Para el total se añaden aguas abiertas (+5 % nadando), un ritmo sostenible en bici, correr después de la bici y las transiciones.' : ''} Hacia la prueba solo cuenta la mitad de una mejora medida, y como mucho un 3 % al mes.</p>
+   <div class="learn-nums"><div><span>Comprobaciones</span><b>${E.checks.length}</b><small>previsto a 4 semanas frente a medido</small></div><div><span>Error medio</span><b>${E.mae != null ? n1(E.mae * 100) + ' %' : '—'}</b><small>del tiempo</small></div></div></section>
+  ${E.conclusions.length ? `<section class="card concl"><h2>Conclusiones</h2>${E.conclusions.map((c) => `<p><span class="dot ${c.level}"></span>${esc(c.text)}</p>`).join('')}</section>` : ''}
+  <section class="pv-grid">${E.legs.map(leg).join('')}</section>`;
 }
 
 // ── Calendario semanal (de uno o de todo el equipo) ──
@@ -227,9 +285,10 @@ async function controlsFor(a) {
 
 // ── Pruebas y datos del deportista (solo entrenador) ──
 async function testsFor(a) {
-  const tests = await db.tests(a.id);
-  return `<section class="card form"><h2>Oposición</h2><label>Nombre<input id="f-exam" value="${esc(a.exam_name ?? '')}"></label><label>Fecha del examen<input type="date" id="f-date" value="${esc(a.exam_date ?? '')}"></label><label class="check"><input type="checkbox" id="f-conf" ${a.exam_date_confirmed ? 'checked' : ''}> Fecha confirmada</label><button class="btn primary" data-act="saveAthlete" data-aid="${a.id}">Guardar</button></section>
-  <h2 class="sec">Pruebas y baremo</h2><p class="muted pad">La nota es lineal: la marca del 5 y la del 10. Para el 1500, en segundos (4:37 = 277).</p>
+  const tests = await db.tests(a.id), G = goalOf(a);
+  const top = `<section class="card form"><h2>Objetivo</h2><label>Tipo<select id="f-goal">${goalOptions(a.goal ?? 'aena_h')}</select></label><label>Nombre de la prueba<input id="f-exam" value="${esc(a.exam_name ?? '')}"></label><label>Fecha del examen<input type="date" id="f-date" value="${esc(a.exam_date ?? '')}"></label><label class="check"><input type="checkbox" id="f-conf" ${a.exam_date_confirmed ? 'checked' : ''}> Fecha confirmada</label><button class="btn primary" data-act="saveAthlete" data-aid="${a.id}">Guardar</button></section>`;
+  if (G.kind === 'endurance') return top + `<section class="card"><p class="muted">${esc(G.name)}: ${G.legs.map(([sp, d]) => `${SPORT[sp].toLowerCase()} ${(d / 1000).toLocaleString('es-ES', { maximumFractionDigits: 3 })} km`).join(' · ')}. Sin controles: la previsión sale de sus actividades del reloj.</p></section>`;
+  return top + `<h2 class="sec">Pruebas y baremo</h2><p class="muted pad">La nota es lineal: la marca del 5 y la del 10. Para el 1500, en segundos (4:37 = 277).</p>
   <section class="list">${tests.map((t) => `<div class="card form test" data-tid="${t.id}"><div class="row"><input class="t-name" value="${esc(t.name)}" aria-label="Nombre"><button class="x" data-act="delTest" data-id="${t.id}" aria-label="Borrar prueba">×</button></div>
    <div class="grid3"><label>Unidad<select class="t-unit">${['reps', 's', 'cm', 'min:s', 'm', 'kg'].map((u) => `<option ${u === t.unit ? 'selected' : ''}>${u}</option>`).join('')}</select></label><label>Marca del 5<input class="t-5" inputmode="decimal" value="${t.at5}"></label><label>Marca del 10<input class="t-10" inputmode="decimal" value="${t.at10}"></label></div>
    <label>Protocolo<input class="t-proto" value="${esc(t.protocol ?? '')}"></label></div>`).join('')}</section>
@@ -322,10 +381,11 @@ async function sessionDialog(s, aid) {
 
 const ACTIONS = {
   async newAthlete() {
-    dialog('Nuevo deportista', `<label>Nombre<input id="a-name" required></label><label>Email (con él entrará en la app)<input id="a-email" type="email"></label><label>Oposición<input id="a-exam" placeholder="Bombero AENA"></label><label>Fecha del examen<input id="a-date" type="date"></label>
-     <label>Pruebas<select id="a-tpl">${Object.entries(TEMPLATES).map(([k, v]) => `<option value="${k}">${esc(v.name)}</option>`).join('')}</select></label><p class="muted">Podrás cambiar pruebas y baremo en su ficha → Pruebas.</p>`, async (d) => {
+    dialog('Nuevo deportista', `<label>Nombre<input id="a-name" required></label><label>Email (con él entrará en la app)<input id="a-email" type="email"></label><label>Objetivo<select id="a-goal">${goalOptions('aena_h')}</select></label><label>Nombre de la prueba (opcional)<input id="a-exam" placeholder="Bombero AENA 2027 · Triatlón de Getxo…"></label><label>Fecha de la prueba<input id="a-date" type="date"></label>
+     <p class="muted">En oposiciones hay controles con baremo; en resistencia la previsión sale de sus actividades del reloj, sin controles.</p>`, async (d) => {
       const name = d.querySelector('#a-name').value.trim(); if (!name) throw Error('Falta el nombre.');
-      await db.createAthlete({ name, email: d.querySelector('#a-email').value.trim() || null, exam_name: d.querySelector('#a-exam').value.trim() || null, exam_date: d.querySelector('#a-date').value || null }, d.querySelector('#a-tpl').value);
+      const goal = d.querySelector('#a-goal').value;
+      await db.createAthlete({ name, email: d.querySelector('#a-email').value.trim() || null, goal, exam_name: d.querySelector('#a-exam').value.trim() || null, exam_date: d.querySelector('#a-date').value || null }, GOALS[goal].template ?? 'none');
       toast('Deportista añadido');
     });
   },
@@ -342,7 +402,10 @@ const ACTIONS = {
     });
   },
   async delControl({ id }) { if (!confirm('¿Borrar este control? No se puede deshacer.')) return; await db.deleteControl(id); toast('Control borrado'); await render(); },
-  async saveAthlete({ aid }) { await db.updateAthlete(aid, { exam_name: $('#f-exam').value.trim() || null, exam_date: $('#f-date').value || null, exam_date_confirmed: $('#f-conf').checked }); toast('Guardado'); await refresh(); },
+  async saveAthlete({ aid }) {
+    const goal = $('#f-goal')?.value, a = athletes.find((x) => x.id === aid);
+    if (goal && goal !== a.goal) { await db.updateAthlete(aid, { goal }); if (GOALS[goal].template && !(await db.tests(aid)).length) await db.seedTests(aid, GOALS[goal].template); }
+    await db.updateAthlete(aid, { exam_name: $('#f-exam').value.trim() || null, exam_date: $('#f-date').value || null, exam_date_confirmed: $('#f-conf').checked }); toast('Guardado'); await refresh(); },
   async addTest({ aid }) { const tests = await db.tests(aid); await db.saveTest({ athlete_id: aid, key: 'prueba' + (tests.length + 1), name: 'Nueva prueba', unit: 'reps', at5: 0, at10: 10, protocol: '', sort: tests.length }); await render(); },
   async delTest({ id }) { if (!confirm('¿Borrar esta prueba? Sus controles dejarán de contar.')) return; await db.deleteTest(id); await render(); },
   async saveTests({ aid }) {
@@ -355,6 +418,12 @@ const ACTIONS = {
     }
     toast('Pruebas guardadas'); await render();
   },
+  async approve({ uid }) {
+    const goal = $(`#goal-${uid}`)?.value ?? 'aena_h', r = await db.review(uid, true, goal);
+    if (r?.created && GOALS[goal].template) await db.seedTests(r.athlete_id, GOALS[goal].template);
+    toast('Acceso aprobado'); await refresh();
+  },
+  async reject({ uid }) { if (!confirm('¿Rechazar el acceso de esta cuenta? No verá ningún dato.')) return; await db.review(uid, false, null); toast('Acceso rechazado'); await refresh(); },
   async signOut() { await db.signOut(); },
   async resetDemo() { db.reset(); location.reload(); },
 };
