@@ -20,3 +20,23 @@ assert.equal(sm.weakest.t.key, 'pull'); assert.equal(sm.stale.length, 5);
 assert.throws(() => validateSession({ date: '2026-12-01', name: '', status: 'planned' }));
 assert.equal(monday('2026-12-03'), '2026-11-30'); assert.equal(addDays('2026-12-31', 1), '2027-01-01');
 console.log('Sensei nube: notas, formatos, nivel, tendencia, resumen y validación verificados.');
+
+// Previsión que aprende, estado de hoy y carga semanal
+{
+  const { backtest, readiness, weekly, TEMPLATES } = await import('../web/core.js');
+  const t = TEMPLATES.aena_h.tests.find((x) => x.key === 'pull');
+  const cs = [['2026-09-01', 18], ['2026-09-20', 20], ['2026-10-10', 21], ['2026-11-01', 23], ['2026-12-01', 24]].map(([date, value]) => ({ test_key: 'pull', date, value, estimated: false }));
+  const bt = backtest(t, cs);
+  if (bt.rows.length !== 4) throw Error('backtest: 4 comprobaciones');
+  if (bt.rows[0].usedTrend) throw Error('con un solo control no hay tendencia');
+  if (!(bt.mae >= 0)) throw Error('mae');
+  if (backtest(t, cs.slice(0, 1)).rows.length) throw Error('sin 2 controles no hay comprobación');
+  const r = readiness([{ date: '2026-12-01', data: { hrvNight: 60, hrvWeek: 75, restingHeartRate: 52, restingHeartRate7d: 46, sleepScore: 50, bodyBatteryWake: 30 } }], '2026-12-01');
+  if (r.verdict !== 'stop') throw Error('readiness rojo');
+  const g = readiness([{ date: '2026-12-01', data: { hrvNight: 78, hrvWeek: 71, restingHeartRate: 46, restingHeartRate7d: 46, sleepScore: 92, bodyBatteryWake: 89 } }], '2026-12-01');
+  if (g.verdict !== 'go') throw Error('readiness verde');
+  if (readiness([], '2026-12-01') !== null) throw Error('sin datos, null');
+  const w = weekly([{ date: '2026-12-01', minutes: 60 }, { date: '2026-11-24', minutes: 120 }], '2026-12-01', 4);
+  if (w.current.minutes !== 60 || w.base !== 120) throw Error('weekly');
+  console.log('Previsión que aprende, estado de hoy y carga semanal verificados.');
+}

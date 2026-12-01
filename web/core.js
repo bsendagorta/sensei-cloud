@@ -104,3 +104,54 @@ export function validateSession(s) {
   }
   return s;
 }
+
+// ── Cómo aprende la previsión ──
+// Para cada control real (desde el segundo), qué habría previsto la app el día anterior con lo que sabía entonces
+// (desde el control anterior: último control + tendencia medida, amortiguada a la mitad y solo si es de mejora), y cuánto se equivocó.
+// Así se ve si la previsión acierta más a medida que hay más controles. No inventa datos: sin 2 controles no hay nada que comprobar.
+export function backtest(t, controls) {
+  const real = controls.filter((c) => c.test_key === t.key && !c.estimated).sort((a, b) => a.date.localeCompare(b.date));
+  const out = [];
+  for (let i = 1; i < real.length; i++) {
+    const c = real[i], l = level(t, real.slice(0, i), real[i - 1].date, c.date);
+    if (!l) continue;
+    const actual = Number(c.value), predicted = l.examNota != null ? valueFromNota(t, l.examNota, l.value) : l.value;
+    const err = nota(t, actual) - nota(t, predicted);
+    out.push({ date: c.date, predicted, actual, errNota: err, usedTrend: valid(l.slope), known: i });
+  }
+  const mae = (xs) => (xs.length ? xs.reduce((a, x) => a + Math.abs(x.errNota), 0) / xs.length : null);
+  const half = Math.floor(out.length / 2);
+  return { rows: out, mae: mae(out), early: out.length >= 4 ? mae(out.slice(0, half)) : null, late: out.length >= 4 ? mae(out.slice(half)) : null };
+}
+function valueFromNota(t, n, fallback) {
+  if (n == null || n >= 10) return fallback; // por encima del 10 la nota satura: uso la marca
+  return t.at5 + ((n - 5) * (t.at10 - t.at5)) / 5;
+}
+
+// ── Estado de hoy a partir del reloj (Garmin) ──
+// Compara la noche con la base de la última semana: VFC, pulso en reposo, sueño y Body Battery al despertar.
+export function readiness(wellness, now) {
+  const ws = wellness.filter((w) => w.date <= now).sort((a, b) => a.date.localeCompare(b.date));
+  const last = ws.at(-1); if (!last) return null;
+  const d = last.data ?? last, prev = ws.slice(-8, -1).map((w) => w.data ?? w);
+  const avg = (k) => { const xs = prev.map((x) => x[k]).filter(valid); return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null; };
+  const reasons = []; let score = 0;
+  const hrvBase = valid(d.hrvWeek) ? d.hrvWeek : avg('hrvNight');
+  if (valid(d.hrvNight) && valid(hrvBase)) { const r = d.hrvNight / hrvBase; if (r < 0.9) { score -= 2; reasons.push(`VFC ${d.hrvNight} ms, por debajo de tu media (${Math.round(hrvBase)})`); } else if (r > 1.05) { score += 1; reasons.push(`VFC ${d.hrvNight} ms, por encima de tu media (${Math.round(hrvBase)})`); } else reasons.push(`VFC ${d.hrvNight} ms, en tu media`); }
+  const rhrBase = valid(d.restingHeartRate7d) ? d.restingHeartRate7d : avg('restingHeartRate');
+  if (valid(d.restingHeartRate) && valid(rhrBase)) { const dd = d.restingHeartRate - rhrBase; if (dd >= 4) { score -= 2; reasons.push(`pulso en reposo ${d.restingHeartRate}, ${Math.round(dd)} más de lo habitual`); } else reasons.push(`pulso en reposo ${d.restingHeartRate}`); }
+  if (valid(d.sleepScore)) { if (d.sleepScore < 60) { score -= 1; reasons.push(`sueño flojo (${d.sleepScore})`); } else if (d.sleepScore >= 80) { score += 1; reasons.push(`buen sueño (${d.sleepScore})`); } else reasons.push(`sueño ${d.sleepScore}`); }
+  if (valid(d.bodyBatteryWake)) { if (d.bodyBatteryWake < 40) { score -= 1; reasons.push(`Body Battery al despertar ${d.bodyBatteryWake}`); } else reasons.push(`Body Battery al despertar ${d.bodyBatteryWake}`); }
+  const verdict = score <= -3 ? 'stop' : score <= -1 ? 'warn' : 'go';
+  const text = { go: 'Listo para entrenar según lo previsto', warn: 'Entrena, pero vigila la intensidad', stop: 'Día para bajar la carga o descansar' }[verdict];
+  return { date: last.date, verdict, text, reasons, sleepH: valid(d.sleepSeconds) ? d.sleepSeconds / 3600 : null, data: d, stale: days(last.date, now) > 1 };
+}
+
+// ── Carga de entrenamiento: minutos por semana (actividades del reloj) ──
+export function weekly(acts, now, weeks = 8) {
+  const start = addDays(monday(now), -7 * (weeks - 1));
+  const out = [...Array(weeks)].map((_, i) => ({ from: addDays(start, 7 * i), minutes: 0, n: 0, load: 0 }));
+  for (const a of acts) { const i = Math.floor(days(start, a.date) / 7); if (i < 0 || i >= weeks) continue; out[i].minutes += valid(a.minutes) ? a.minutes : 0; out[i].n++; out[i].load += valid(a.load) ? a.load : 0; }
+  const past = out.slice(0, -1).filter((w) => w.n), base = past.length ? past.reduce((a, w) => a + w.minutes, 0) / past.length : null;
+  return { weeks: out, base, current: out.at(-1) };
+}
