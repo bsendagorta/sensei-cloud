@@ -1,0 +1,103 @@
+// Acceso a datos. Con Supabase configurado (config.js) usa la nube; si no, un modo de prueba guardado en este navegador.
+import { CONFIG } from './config.js';
+import { TEMPLATES } from './core.js';
+
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Math.random().toString(36).slice(2) + Date.now());
+
+// ── Nube ──
+async function cloud() {
+  const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2.45.4');
+  const sb = createClient(CONFIG.supabaseUrl, CONFIG.supabaseAnonKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
+  const ok = ({ data, error }) => { if (error) throw Error(error.message); return data; };
+  return {
+    mode: 'cloud',
+    async me() {
+      const { data } = await sb.auth.getUser(); if (!data.user) return null;
+      const p = ok(await sb.from('profiles').select('*').eq('id', data.user.id).maybeSingle());
+      return { id: data.user.id, email: data.user.email, name: p?.name ?? data.user.email, role: p?.role ?? 'athlete' };
+    },
+    async signIn(email) { ok(await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } })); },
+    async signOut() { await sb.auth.signOut(); },
+    onAuth(cb) { sb.auth.onAuthStateChange(() => cb()); },
+    async athletes() { return ok(await sb.from('athletes').select('*').order('name')); },
+    async createAthlete(a, template) {
+      const me = (await sb.auth.getUser()).data.user;
+      const row = ok(await sb.from('athletes').insert({ ...a, coach_id: me.id }).select().single());
+      const tests = (TEMPLATES[template]?.tests ?? []).map((t, i) => ({ ...t, athlete_id: row.id, sort: i }));
+      if (tests.length) ok(await sb.from('tests').insert(tests));
+      return row;
+    },
+    async updateAthlete(id, patch) { return ok(await sb.from('athletes').update(patch).eq('id', id).select().single()); },
+    async tests(aid) { return ok(await sb.from('tests').select('*').eq('athlete_id', aid).order('sort')); },
+    async saveTest(t) { return ok(await sb.from('tests').upsert(t).select().single()); },
+    async deleteTest(id) { ok(await sb.from('tests').delete().eq('id', id)); },
+    async controls(aid) { return ok(await sb.from('controls').select('*').eq('athlete_id', aid).order('date')); },
+    async addControl(c) { return ok(await sb.from('controls').insert(c).select().single()); },
+    async deleteControl(id) { ok(await sb.from('controls').delete().eq('id', id)); },
+    async sessions(aid, from, to) { return ok(await sb.from('sessions').select('*').eq('athlete_id', aid).gte('date', from).lte('date', to).order('date')); },
+    async saveSession(s) { return ok(await sb.from('sessions').upsert({ ...s, updated_at: new Date().toISOString() }).select().single()); },
+    async deleteSession(id) { ok(await sb.from('sessions').delete().eq('id', id)); },
+    async wellness(aid, from) { return ok(await sb.from('garmin_wellness').select('*').eq('athlete_id', aid).gte('date', from).order('date')); },
+  };
+}
+
+// ── Modo de prueba (sin nube): todo en este navegador, con un entrenador y dos deportistas de ejemplo ──
+function demo() {
+  const KEY = 'sensei-demo-v1';
+  const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) ?? null; } catch { return null; } };
+  const save = (d) => { try { localStorage.setItem(KEY, JSON.stringify(d)); } catch {} };
+  let D = load();
+  if (!D) {
+    const coach = 'demo-coach', a1 = uid(), a2 = uid(), t = new Date().toISOString().slice(0, 10);
+    const ad = (n) => { const d = new Date(t + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+    D = {
+      user: null, users: { [coach]: { id: coach, email: 'entrenador@demo', name: 'Entrenador (demo)', role: 'admin' } },
+      athletes: [
+        { id: a1, coach_id: coach, user_id: coach, name: 'Beltran', email: 'entrenador@demo', exam_name: 'Bombero AENA', exam_date: '2027-01-15', exam_date_confirmed: false },
+        { id: a2, coach_id: coach, user_id: null, name: 'Deportista de ejemplo', email: 'deportista@demo', exam_name: 'Bombero AENA', exam_date: '2027-03-01', exam_date_confirmed: false },
+      ],
+      tests: [], controls: [], sessions: [],
+    };
+    for (const a of [a1, a2]) TEMPLATES.aena_h.tests.forEach((x, i) => D.tests.push({ ...x, id: uid(), athlete_id: a, sort: i }));
+    const c = (a, k, d, v, e = false) => D.controls.push({ id: uid(), athlete_id: a, test_key: k, date: d, value: v, estimated: e, notes: '' });
+    c(a1, 'pull', ad(-26), 21); c(a1, 'pull', ad(0), 24); c(a1, 'bench', ad(-26), 35); c(a1, 'bench', ad(0), 34); c(a1, 'rope', ad(-8), 5, true);
+    c(a1, 'flex', ad(-21), 26); c(a1, 'speed', ad(-13), 8.51); c(a1, 'endurance', ad(-17), 334.1);
+    c(a2, 'pull', ad(-10), 14); c(a2, 'endurance', ad(-6), 352);
+    const s = (a, d, name, type, status = 'planned', time = '') => D.sessions.push({ id: uid(), athlete_id: a, date: d, time, status, name, type, blocks: [], notes: '' });
+    s(a1, ad(0), 'Gimnasio · test 30 s + circuito', 'strength_training', 'completed', '20:01'); s(a1, ad(1), 'Rodaje · 45 min', 'running');
+    s(a1, ad(3), 'Pista · 3 × (3 × 300 a 54")', 'track_running'); s(a2, ad(2), 'Gimnasio · fuerza máxima', 'strength_training');
+    save(D);
+  }
+  const me = () => (D.user ? D.users[D.user] : null);
+  const listeners = [];
+  return {
+    mode: 'demo',
+    async me() { return me(); },
+    async signIn(email) {
+      let u = Object.values(D.users).find((x) => x.email === email);
+      if (!u) { u = { id: uid(), email, name: email.split('@')[0], role: 'athlete' }; D.users[u.id] = u; for (const a of D.athletes) if (!a.user_id && a.email === email) a.user_id = u.id; }
+      D.user = u.id; save(D); listeners.forEach((f) => f());
+    },
+    async signOut() { D.user = null; save(D); listeners.forEach((f) => f()); },
+    onAuth(cb) { listeners.push(cb); },
+    async athletes() { const m = me(); return D.athletes.filter((a) => a.coach_id === m?.id || a.user_id === m?.id).sort((a, b) => a.name.localeCompare(b.name)); },
+    async createAthlete(a, template) { const row = { ...a, id: uid(), coach_id: me().id, user_id: null }; D.athletes.push(row); (TEMPLATES[template]?.tests ?? []).forEach((t, i) => D.tests.push({ ...t, id: uid(), athlete_id: row.id, sort: i })); save(D); return row; },
+    async updateAthlete(id, patch) { const a = D.athletes.find((x) => x.id === id); Object.assign(a, patch); save(D); return a; },
+    async tests(aid) { return D.tests.filter((t) => t.athlete_id === aid).sort((a, b) => a.sort - b.sort); },
+    async saveTest(t) { if (!t.id) t.id = uid(); const i = D.tests.findIndex((x) => x.id === t.id); if (i >= 0) D.tests[i] = t; else D.tests.push(t); save(D); return t; },
+    async deleteTest(id) { D.tests = D.tests.filter((t) => t.id !== id); save(D); },
+    async controls(aid) { return D.controls.filter((c) => c.athlete_id === aid).sort((a, b) => a.date.localeCompare(b.date)); },
+    async addControl(c) { const row = { ...c, id: uid() }; D.controls.push(row); save(D); return row; },
+    async deleteControl(id) { D.controls = D.controls.filter((c) => c.id !== id); save(D); },
+    async sessions(aid, from, to) { return D.sessions.filter((s) => s.athlete_id === aid && s.date >= from && s.date <= to).sort((a, b) => (a.date + (a.time ?? '')).localeCompare(b.date + (b.time ?? ''))); },
+    async saveSession(s) { if (!s.id) s.id = uid(); const i = D.sessions.findIndex((x) => x.id === s.id); if (i >= 0) D.sessions[i] = s; else D.sessions.push(s); save(D); return s; },
+    async deleteSession(id) { D.sessions = D.sessions.filter((s) => s.id !== id); save(D); },
+    async wellness() { return []; },
+    reset() { localStorage.removeItem(KEY); },
+  };
+}
+
+export async function connect() {
+  if (CONFIG.supabaseUrl && CONFIG.supabaseAnonKey) return cloud();
+  return demo();
+}
