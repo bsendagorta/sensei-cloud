@@ -33,7 +33,7 @@ async function start1() {
   if (me.role !== 'admin' && me.status !== 'approved') return renderPending();
   athletes = await db.athletes();
   const self = athletes.find((a) => a.user_id === me.id);
-  if (me.role !== 'admin') { S = { ...S, view: 'athlete', aid: self?.id ?? null }; }
+  if (mode() === 'athlete') { S = { ...S, view: 'athlete', aid: self?.id ?? null }; }
   render();
 }
 
@@ -61,11 +61,16 @@ function renderPending() {
 // ── Estructura: cabecera + contenido + barra inferior ──
 function tabs() {
   const admin = me.role === 'admin';
-  const self = selfId(), own = S.view === 'athlete' && S.aid === self && (S.asSelf || !admin);
-  const items = admin ? [['home', 'Equipo', 'team'], ...(self ? [['me', 'Mi entreno', 'flame']] : []), ['calendar', 'Calendario', 'cal'], ['profile', 'Perfil', 'user']] : [['athlete', 'Hoy', 'flame'], ['calendar', 'Calendario', 'cal'], ['profile', 'Perfil', 'user']];
-  const sel = (v) => (admin ? (v === 'me' ? own : v === 'home' ? S.view === 'home' || (S.view === 'athlete' && !own) : S.view === v) : S.view === v);
+  const coachMode = mode() === 'coach';
+  const items = coachMode ? [['home', 'Equipo', 'team'], ['calendar', 'Calendario', 'cal'], ['profile', 'Perfil', 'user']] : [['athlete', 'Hoy', 'flame'], ['calendar', 'Calendario', 'cal'], ['profile', 'Perfil', 'user']];
+  const sel = (v) => (coachMode && v === 'home' ? S.view === 'home' || S.view === 'athlete' : S.view === v);
   return `<nav class="tabbar">${items.map(([v, label, ic]) => `<button data-nav="${v}" aria-selected="${sel(v)}">${icon(ic)}<span>${label}</span></button>`).join('')}</nav>`;
 }
+// El admin cambia entre vista de entrenador (equipo) y vista de deportista (su propio entreno, su Strava y su Garmin).
+const MODE_KEY = 'sensei-vista';
+function mode() { if (me?.role !== 'admin') return 'athlete'; if (!S.mode) { try { S.mode = localStorage.getItem(MODE_KEY); } catch {} } return S.mode === 'athlete' && selfId() ? 'athlete' : 'coach'; }
+function setMode(m) { S.mode = m; try { localStorage.setItem(MODE_KEY, m); } catch {} S.view = m === 'coach' ? 'home' : 'athlete'; S.aid = m === 'coach' ? null : selfId(); S.sub = 'hoy'; render(); }
+const modeSwitch = () => (me?.role === 'admin' && selfId() ? `<div class="mode" role="group" aria-label="Vista"><button data-mode="coach" aria-pressed="${mode() === 'coach'}">Entrenador</button><button data-mode="athlete" aria-pressed="${mode() === 'athlete'}">Deportista</button></div>` : '');
 const selfId = () => athletes.find((a) => a.user_id === me?.id)?.id ?? null;
 const ICONS = {
   team: '<path d="M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm8 0a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 19c0-3 3-5 6-5s6 2 6 5zm12 0c0-1.5-.5-2.8-1.4-3.8.9-.8 2.1-1.2 3.4-1.2 3 0 6 2 6 5z"/>',
@@ -90,8 +95,9 @@ async function render() {
 }
 
 function bind() {
-  app().querySelectorAll('[data-nav]').forEach((b) => (b.onclick = () => { const v = b.dataset.nav; if (v === 'me') { S.view = 'athlete'; S.aid = selfId(); S.sub = 'hoy'; S.asSelf = true; } else { S.view = v; if (v === 'athlete' && me.role !== 'admin') S.aid = selfId(); } render(); }));
-  app().querySelectorAll('[data-open]').forEach((b) => (b.onclick = () => { S.view = 'athlete'; S.aid = b.dataset.open; S.sub = 'hoy'; S.asSelf = false; render(); }));
+  app().querySelectorAll('[data-nav]').forEach((b) => (b.onclick = () => { const v = b.dataset.nav; S.view = v; if (v === 'athlete' && mode() === 'athlete') { S.aid = selfId(); S.sub = 'hoy'; } render(); }));
+  app().querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => setMode(b.dataset.mode)));
+  app().querySelectorAll('[data-open]').forEach((b) => (b.onclick = () => { S.view = 'athlete'; S.aid = b.dataset.open; S.sub = 'hoy'; render(); }));
   app().querySelectorAll('[data-sub]').forEach((b) => (b.onclick = () => { S.sub = b.dataset.sub; render(); }));
   app().querySelectorAll('[data-week]').forEach((b) => (b.onclick = () => { S.week = addDays(S.week, Number(b.dataset.week) * 7); render(); }));
   app().querySelectorAll('[data-act]').forEach((b) => (b.onclick = () => guard(() => ACTIONS[b.dataset.act](b.dataset))));
@@ -114,7 +120,7 @@ async function viewTeam() {
      ${r || w.base ? `<p class="a-state">${r ? `<span class="r-dot v-${r.verdict}"></span>${esc(r.text)}${r.stale ? ` (${dShort(r.date)})` : ''}` : ''}${w.base ? `<span class="muted"> · ${Math.round(w.current.minutes)} min esta semana (${paceVs(w)} % de lo habitual a estas alturas)</span>` : ''}</p>` : ''}
      <p class="muted">${E ? esc(E.conclusions[0]?.text ?? 'Sin datos del reloj todavía') : sm.weakest ? `Prioridad: ${esc(sm.weakest.t.name)} (${n1(sm.weakest.l.nota)}) · último control` : 'Sin controles todavía'}${next ? ` · Próxima: ${esc(next.name)} (${dShort(next.date)})` : ''}</p>${a.user_id ? '' : '<p class="tag">Aún no ha entrado</p>'}</button>`;
   }));
-  return reqs + `<header class="top"><h1>Equipo</h1><button class="icon-btn" data-act="newAthlete" aria-label="Añadir deportista">${icon('plus')}</button></header>
+  return reqs + `<header class="top"><h1>Equipo</h1>${modeSwitch()}<button class="icon-btn" data-act="newAthlete" aria-label="Añadir deportista">${icon('plus')}</button></header>
   <section class="list">${cards.join('') || '<p class="muted pad">Añade tu primer deportista con el botón +. Puedes añadirte a ti mismo con tu email.</p>'}</section>`;
 }
 
@@ -158,12 +164,12 @@ async function viewAthlete() {
   const a = athletes.find((x) => x.id === S.aid); if (!a) return '<p class="pad muted">Deportista no encontrado.</p>';
   const isSelf = a.user_id === me.id, coachOf = me.role === 'admin' && a.coach_id === me.id;
   // El admin ve a cualquier deportista en modo entrenador desde Equipo, y su propio entreno en modo deportista desde «Mi entreno».
-  const own = isSelf && (S.asSelf || !coachOf), coach = coachOf && !own, canEdit = coachOf || isSelf, G = goalOf(a);
+  const own = isSelf && mode() === 'athlete', coach = coachOf && !own, canEdit = coachOf || isSelf, G = goalOf(a);
   // En la vista propia el calendario es la pestaña de abajo: aquí no se repite.
   const subs = [['hoy', 'Hoy'], ['prev', 'Previsión'], ...(coach ? [['cal', 'Calendario']] : []), ...(G.kind === 'tests' ? [['ctl', 'Controles']] : []), ...(coach ? [['tests', G.kind === 'tests' ? 'Pruebas' : 'Objetivo']] : [])];
   if (!subs.some(([k]) => k === S.sub)) S.sub = 'hoy';
   const now = todayISO();
-  const head = `<header class="top">${coach ? `<button class="icon-btn" data-nav="home" aria-label="Volver al equipo">${icon('back')}</button>` : ''}<div class="grow"><h1>${esc(own ? 'Hoy' : a.name)}</h1><small class="muted">${esc(cap(dLong(now)))} · ${esc(a.exam_name || G.name)}</small></div></header>
+  const head = `<header class="top">${coach ? `<button class="icon-btn" data-nav="home" aria-label="Volver al equipo">${icon('back')}</button>` : ''}<div class="grow"><h1>${esc(own ? 'Hoy' : a.name)}</h1><small class="muted">${esc(cap(dLong(now)))} · ${esc(a.exam_name || G.name)}</small></div>${own ? modeSwitch() : ''}</header>
   <div class="seg">${subs.map(([k, l]) => `<button data-sub="${k}" aria-selected="${S.sub === k}">${l}</button>`).join('')}</div>`;
   if (S.sub === 'cal') return head + (await calendarFor([a], canEdit));
   if (S.sub === 'ctl') return head + (await controlsFor(a));
@@ -260,7 +266,7 @@ function enduranceView(a, D) {
 
 // ── Calendario semanal (de uno o de todo el equipo) ──
 async function viewCalendar() {
-  const list = me.role === 'admin' ? athletes : athletes.filter((a) => a.user_id === me.id);
+  const list = mode() === 'coach' ? athletes : athletes.filter((a) => a.user_id === me.id);
   return `<header class="top"><h1>Calendario</h1></header>` + (await calendarFor(list, true));
 }
 async function calendarFor(list, canEdit) {
@@ -298,13 +304,15 @@ async function testsFor(a) {
 // ── Perfil ──
 function viewProfile() {
   const self = athletes.find((a) => a.user_id === me.id);
-  const conn = !self ? '' : `<h2 class="sec">Conexiones</h2>
+  // Strava y Garmin son del perfil de deportista: en vista de entrenador no se muestran.
+  const conn = !self || mode() !== 'athlete' ? '' : `<h2 class="sec">Conexiones</h2>
   <section class="card conn" id="conn-strava"><div class="c-top"><span class="c-logo strava">S</span><div class="grow"><b>Strava</b><p class="muted" id="strava-st">Comprobando…</p></div></div><div class="row c-act" id="strava-act"></div>
    <p class="foot">Tus actividades de Strava solo las ves tú; tu entrenador no (lo exige Strava). Se emparejan con las de Garmin por la hora de inicio.</p></section>
   <section class="card conn" id="conn-garmin"><div class="c-top"><span class="c-logo garmin">G</span><div class="grow"><b>Garmin Connect</b><p class="muted" id="garmin-st">Comprobando…</p></div></div><div id="garmin-act"></div>
    <p class="foot">Tus datos de Garmin (actividades, sueño, VFC) los ves tú y tu entrenador. Se descargan cada hora en la nube.</p></section>`;
   const ios = /iPhone|iPad/.test(navigator.userAgent), standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-  return `<header class="top"><h1>Perfil</h1></header><section class="card"><p><b>${esc(me.name)}</b></p><p class="muted">${esc(me.email)} · ${me.role === 'admin' ? 'Entrenador (admin)' : 'Deportista'}</p></section>
+  return `<header class="top"><h1>Perfil</h1>${modeSwitch()}</header><section class="card"><p><b>${esc(me.name)}</b></p><p class="muted">${esc(me.email)} · ${me.role === 'admin' ? (mode() === 'coach' ? 'Entrenador (admin) · vista de entrenador' : 'Vista de deportista: tu entreno, tu Strava y tu Garmin') : 'Deportista'}</p></section>
+  ${me.role === 'admin' && mode() === 'coach' && self ? '<section class="card"><p class="muted">Para conectar tu Strava y tu Garmin, cambia a <b>Deportista</b> (arriba): se enlazan solo a tu ficha de deportista.</p></section>' : ''}
   ${conn}
   ${standalone ? '' : `<section class="card"><h2>Instálala en tu iPhone</h2><ol class="steps"><li>Abre esta página en <b>Safari</b>.</li><li>Pulsa <b>Compartir</b> (el cuadrado con la flecha).</li><li>Elige <b>Añadir a pantalla de inicio</b> y pulsa <b>Añadir</b>.</li></ol>${ios ? '' : '<p class="muted">En Android: menú ⋮ → Instalar aplicación.</p>'}</section>`}
   ${db.mode === 'demo' ? `<section class="card"><p><b>Modo de prueba</b>: sin nube configurada. Los datos solo están en este navegador.</p><button class="btn" data-act="resetDemo">Volver a los datos de ejemplo</button></section>` : ''}
