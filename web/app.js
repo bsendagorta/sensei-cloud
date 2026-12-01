@@ -23,7 +23,12 @@ async function boot() {
   await start();
   const h = /strava=(\w+)/.exec(location.hash)?.[1];
   if (h) { history.replaceState(null, '', location.pathname); S.view = 'profile'; await render(); toast(h === 'ok' ? 'Strava conectado: actividades sincronizadas' : h === 'cancelado' ? 'Conexión con Strava cancelada' : 'No se pudo conectar Strava. Inténtalo de nuevo.'); }
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+  if ('serviceWorker' in navigator) {
+    // Cuando se publica una versión nueva, la app se recarga sola una vez para no quedarse con la anterior.
+    const had = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !boot.reloaded) { boot.reloaded = true; location.reload(); } });
+    navigator.serviceWorker.register('./sw.js').then((r) => r.update()).catch(() => {});
+  }
 }
 let starting = null;
 async function start() { if (starting) return starting; starting = start1().finally(() => (starting = null)); return starting; }
