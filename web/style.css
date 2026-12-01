@@ -119,3 +119,4 @@ details summary{cursor:pointer;color:var(--fire);font-weight:600;font-size:14px;
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.q-sum{font-size:13px}
 .btn.claude{background:#d97757;color:#fff}.pw{display:grid;gap:10px;font-size:14px;line-height:1.45}.pw-s{display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:start;background:var(--card2);border-radius:12px;padding:10px 12px;color:var(--text);font-size:14px}
 .pw-s input{width:20px;min-height:20px;margin-top:2px}.pw-s small{display:block;color:var(--muted);margin-top:2px}.pw-s details p{margin-top:4px;color:#d3d6da}
+#ask{max-width:440px}.ask .dlg-body p{font-size:15px;line-height:1.45}.btn[disabled]{opacity:.45}

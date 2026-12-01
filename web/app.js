@@ -392,8 +392,8 @@ async function stravaBox() {
     if (a === 'connect') { const { url } = await db.strava('connect', self.id); location.href = url; return; }
     if (a === 'sync') { b.disabled = true; const r = await db.strava('sync', self.id); toast(r.added ? `${r.added} actividades de Strava actualizadas` : 'Strava ya estaba al día'); }
     if (a === 'disconnect') {
-      if (!confirm('¿Desconectar Strava? Sensei dejará de recibir tus actividades.')) return;
-      const del = confirm('¿Borrar también de Sensei las actividades de Strava ya guardadas? (Aceptar = borrar, Cancelar = conservarlas). No se puede deshacer.');
+      if (!(await ask('Desconectar Strava', 'Sensei dejará de recibir tus actividades de Strava.', { ok: 'Desconectar', danger: true }))) return;
+      const del = await ask('¿Borrar también las ya guardadas?', 'Puedes borrar de Sensei las actividades de Strava ya guardadas o conservarlas. Borrarlas no se puede deshacer.', { ok: 'Borrarlas', cancel: 'Conservarlas', danger: true });
       await db.strava('disconnect', self.id, { delete_data: del }); toast('Strava desconectado');
     }
     await stravaBox();
@@ -413,10 +413,24 @@ async function garminBox() {
   act.innerHTML = !g.connected || g.status === 'error' ? form : `<div class="row c-act"><button class="btn danger-t" id="g-off">Desconectar</button></div>`;
   $('#g-form')?.addEventListener('submit', (e) => { e.preventDefault(); guard(async () => { const r = await db.garmin('save', self.id, { email: $('#g-email').value.trim(), password: $('#g-pass').value }); toast(r.message ?? 'Guardado'); await garminBox(); }); });
   $('#g-off')?.addEventListener('click', () => guard(async () => {
-    if (!confirm('¿Desconectar Garmin? Sensei dejará de recibir tus datos.')) return;
-    const del = confirm('¿Borrar también de Sensei tus actividades y datos de bienestar de Garmin ya guardados? (Aceptar = borrar, Cancelar = conservarlos). No se puede deshacer.');
+    if (!(await ask('Desconectar Garmin', 'Sensei dejará de recibir tus datos de Garmin.', { ok: 'Desconectar', danger: true }))) return;
+    const del = await ask('¿Borrar también los ya guardados?', 'Puedes borrar de Sensei tus actividades y datos de bienestar de Garmin ya guardados o conservarlos. Borrarlos no se puede deshacer.', { ok: 'Borrarlos', cancel: 'Conservarlos', danger: true });
     await db.garmin('disconnect', self.id, { delete_data: del }); toast('Garmin desconectado'); await garminBox();
   }));
+}
+
+// ── Confirmaciones dentro de la app (confirm/prompt del navegador no funcionan en todas partes: navegador integrado, apps instaladas) ──
+function ask(title, text, { ok = 'Aceptar', cancel = 'Cancelar', danger = false, typeToConfirm = null } = {}) {
+  return new Promise((resolve) => {
+    let d = $('#ask'); if (!d) { d = document.createElement('dialog'); d.id = 'ask'; document.body.appendChild(d); }
+    d.innerHTML = `<form method="dialog" class="dlg ask"><header><h2>${esc(title)}</h2></header><div class="dlg-body"><p>${esc(text)}</p>${typeToConfirm ? `<label>Para confirmar, escribe <b>${esc(typeToConfirm)}</b><input id="ask-type" autocomplete="off"></label>` : ''}</div>
+      <footer><button type="button" class="btn" data-v="0">${esc(cancel)}</button><button type="button" class="btn ${danger ? 'danger' : 'primary'}" data-v="1" ${typeToConfirm ? 'disabled' : ''}>${esc(ok)}</button></footer></form>`;
+    const okBtn = d.querySelector('[data-v="1"]');
+    d.querySelector('#ask-type')?.addEventListener('input', (e) => (okBtn.disabled = e.target.value.trim() !== typeToConfirm));
+    d.querySelectorAll('[data-v]').forEach((b) => (b.onclick = () => { d.close(); resolve(b.dataset.v === '1'); }));
+    d.onclose = () => resolve(false);
+    d.showModal();
+  });
 }
 
 // ── Diálogos ──
@@ -439,7 +453,7 @@ function readBlocks(d) {
 }
 
 async function sessionDialog(s, aid) {
-  const isNew = !s.id, list = me.role === 'admin' ? athletes : athletes.filter((a) => a.user_id === me.id);
+  const isNew = !s.id, list = mode() === 'coach' ? athletes : athletes.filter((a) => a.user_id === me.id);
   let blocks = JSON.parse(JSON.stringify(s.blocks?.length ? s.blocks : [{ title: 'Calentamiento', rounds: 1, exercises: [{ name: '', dose: '', rest: '' }] }]));
   const inner = () => `<label>Deportista<select id="s-aid" ${isNew ? '' : 'disabled'}>${list.map((a) => `<option value="${a.id}" ${a.id === aid ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>
    <div class="grid3"><label>Fecha<input type="date" id="s-date" value="${esc(s.date)}" required></label><label>Hora<input type="time" id="s-time" value="${esc(s.time ?? '')}"></label><label>Estado<select id="s-status"><option value="planned">Planificada</option><option value="completed" ${s.status === 'completed' ? 'selected' : ''}>Hecha</option></select></label></div>
@@ -464,7 +478,7 @@ async function sessionDialog(s, aid) {
     d.querySelector('#s-linked').innerHTML = `<div class="linked">${g ? `<p><b>Garmin</b> · ${esc(g.time ?? '')} · ${fmtMin(g.minutes ?? 0)}${g.distance ? ` · ${(g.distance / 1000).toLocaleString('es-ES', { maximumFractionDigits: 2 })} km` : ''}${g.hr ? ` · FC media ${Math.round(g.hr)}` : ''}${g.sets?.length ? ` · ${g.sets.length} series` : ''}${g.laps?.length ? ` · ${g.laps.length} vueltas` : ''}</p>` : s.garmin_id ? '<p><b>Garmin</b> · vinculada</p>' : ''}
      ${s.strava_id && self ? `<p><a href="https://www.strava.com/activities/${encodeURIComponent(s.strava_id)}" target="_blank" rel="noopener">Ver en Strava</a></p>` : ''}</div>`;
   }
-  d.querySelector('#s-del')?.addEventListener('click', () => guard(async () => { if (!confirm('¿Borrar esta sesión?')) return; await db.deleteSession(s.id); d.close(); toast('Sesión borrada'); await refresh(); }));
+  d.querySelector('#s-del')?.addEventListener('click', () => guard(async () => { if (!(await ask('Borrar sesión', '¿Borrar esta sesión?', { ok: 'Borrar', danger: true }))) return; await db.deleteSession(s.id); d.close(); toast('Sesión borrada'); await refresh(); }));
 }
 
 const ACTIONS = {
@@ -477,7 +491,7 @@ const ACTIONS = {
       toast('Deportista añadido');
     });
   },
-  async newSession({ date }) { const aid = S.view === 'athlete' ? S.aid : (me.role === 'admin' ? athletes[0]?.id : athletes.find((a) => a.user_id === me.id)?.id); if (!aid) throw Error('Primero añade un deportista.'); await sessionDialog({ date, status: 'planned', type: 'strength_training', blocks: [] }, aid); },
+  async newSession({ date }) { const aid = mode() === 'athlete' ? selfId() : S.view === 'athlete' ? S.aid : athletes[0]?.id; if (!aid) throw Error('Primero añade un deportista.'); await sessionDialog({ date, status: 'planned', type: 'strength_training', blocks: [] }, aid); },
   async editSession({ id, aid }) { const all = await db.sessions(aid, '0000-01-01', '9999-12-31'); const s = all.find((x) => x.id === id); if (s) await sessionDialog(s, aid); },
   async newControl({ aid }) {
     const tests = await db.tests(aid);
@@ -489,7 +503,7 @@ const ACTIONS = {
       toast('Control registrado: la previsión se actualiza');
     });
   },
-  async delControl({ id }) { if (!confirm('¿Borrar este control? No se puede deshacer.')) return; await db.deleteControl(id); toast('Control borrado'); await render(); },
+  async delControl({ id }) { if (!(await ask('Borrar control', 'Se borra este control y la previsión se recalcula. No se puede deshacer.', { ok: 'Borrar', danger: true }))) return; await db.deleteControl(id); toast('Control borrado'); await render(); },
   async saveAthlete({ aid }) {
     const goal = $('#f-goal')?.value, a = athletes.find((x) => x.id === aid);
     if (goal && goal !== a.goal) { await db.updateAthlete(aid, { goal }); if (GOALS[goal].template && !(await db.tests(aid)).length) await db.seedTests(aid, GOALS[goal].template); }
@@ -497,7 +511,7 @@ const ACTIONS = {
     await db.updateAthlete(aid, { level: $('#f-level')?.value || null, sex: $('#f-sex')?.value || null, birth_year: num('#f-born'), height_cm: num('#f-h'), weight_kg: num('#f-w'), days_per_week: num('#f-days') });
     await db.updateAthlete(aid, { exam_name: $('#f-exam').value.trim() || null, exam_date: $('#f-date').value || null, exam_date_confirmed: $('#f-conf').checked }); toast('Guardado'); await refresh(); },
   async addTest({ aid }) { const tests = await db.tests(aid); await db.saveTest({ athlete_id: aid, key: 'prueba' + (tests.length + 1), name: 'Nueva prueba', unit: 'reps', at5: 0, at10: 10, protocol: '', sort: tests.length }); await render(); },
-  async delTest({ id }) { if (!confirm('¿Borrar esta prueba? Sus controles dejarán de contar.')) return; await db.deleteTest(id); await render(); },
+  async delTest({ id }) { if (!(await ask('Borrar prueba', 'Sus controles dejarán de contar.', { ok: 'Borrar', danger: true }))) return; await db.deleteTest(id); await render(); },
   async saveTests({ aid }) {
     const tests = await db.tests(aid);
     for (const card of app().querySelectorAll('.test')) {
@@ -513,15 +527,14 @@ const ACTIONS = {
     if (r?.created && GOALS[goal].template) await db.seedTests(r.athlete_id, GOALS[goal].template);
     toast('Acceso aprobado'); await refresh();
   },
-  async reject({ uid }) { if (!confirm('¿Rechazar el acceso de esta cuenta? No verá ningún dato.')) return; await db.review(uid, false, null); toast('Acceso rechazado'); await refresh(); },
+  async reject({ uid }) { if (!(await ask('Rechazar acceso', 'Esta cuenta no podrá ver ningún dato.', { ok: 'Rechazar', danger: true }))) return; await db.review(uid, false, null); toast('Acceso rechazado'); await refresh(); },
   async delAthlete({ aid, account }) {
     const a = athletes.find((x) => x.id === aid), acc = account === '1';
-    if (!confirm(`¿Eliminar a ${a.name}${acc ? ' y su cuenta' : ''}? Se borran su ficha, controles, sesiones y datos de Garmin y Strava. No se puede deshacer.`)) return;
-    if (prompt(`Para confirmar, escribe su nombre: ${a.name}`)?.trim() !== a.name) { toast('No coincide el nombre: no se ha eliminado nada'); return; }
+    if (!(await ask(`Eliminar a ${a.name}${acc ? ' y su cuenta' : ''}`, `Se borran su ficha, controles, sesiones y datos de Garmin y Strava${acc ? ', y su acceso a la app' : ''}. No se puede deshacer.`, { ok: 'Eliminar', danger: true, typeToConfirm: a.name }))) return;
     await db.deleteAthlete(aid, acc); toast(`${a.name} eliminado`); S.view = 'home'; S.aid = null; await refresh();
   },
   async delAccount({ uid, name }) {
-    if (!confirm(`¿Eliminar la cuenta ${name}? Si vuelve a entrar, tendrá que pedir acceso de nuevo. No se puede deshacer.`)) return;
+    if (!(await ask('Eliminar cuenta', `Se elimina la cuenta ${name}. Si vuelve a entrar, tendrá que pedir acceso de nuevo. No se puede deshacer.`, { ok: 'Eliminar', danger: true }))) return;
     await db.deleteAccount(uid); toast('Cuenta eliminada'); await refresh();
   },
   async editData() { renderQuestionnaire(true); },
