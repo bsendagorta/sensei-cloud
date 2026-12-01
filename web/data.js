@@ -38,6 +38,7 @@ async function cloud() {
     async saveSession(s) { return ok(await sb.from('sessions').upsert({ ...s, updated_at: new Date().toISOString() }).select().single()); },
     async deleteSession(id) { ok(await sb.from('sessions').delete().eq('id', id)); },
     async wellness(aid, from) { return ok(await sb.from('garmin_wellness').select('*').eq('athlete_id', aid).gte('date', from).order('date')); },
+    async garminActivity(aid, id) { return ok(await sb.from('garmin_activities').select('data').eq('athlete_id', aid).eq('id', id).maybeSingle())?.data ?? null; },
   };
 }
 
@@ -93,6 +94,7 @@ function demo() {
     async saveSession(s) { if (!s.id) s.id = uid(); const i = D.sessions.findIndex((x) => x.id === s.id); if (i >= 0) D.sessions[i] = s; else D.sessions.push(s); save(D); return s; },
     async deleteSession(id) { D.sessions = D.sessions.filter((s) => s.id !== id); save(D); },
     async wellness() { return []; },
+    async garminActivity() { return null; },
     reset() { localStorage.removeItem(KEY); },
   };
 }

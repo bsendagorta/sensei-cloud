@@ -126,7 +126,7 @@ async function calendarFor(list, canEdit) {
   const daysHtml = [...Array(7)].map((_, i) => {
     const d = addDays(from, i), xs = all.filter((s) => s.date === d).sort((a, b) => (a.time ?? '').localeCompare(b.time ?? ''));
     return `<div class="day${d === now ? ' today' : ''}"><div class="day-h"><b>${cap(new Date(d + 'T12:00:00').toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric' }).replace('.', ''))}</b>${canEdit ? `<button class="add" data-act="newSession" data-date="${d}" aria-label="Añadir sesión el ${dShort(d)}">${icon('plus')}</button>` : ''}</div>
-    ${xs.map((s) => `<button class="sess ${s.status}" data-act="editSession" data-id="${s.id}" data-aid="${s.who.id}">${many ? `<span class="who">${esc(s.who.name)}</span>` : ''}<b>${esc(s.name)}</b><small>${s.time ? esc(s.time) + ' · ' : ''}${s.status === 'completed' ? 'Hecha' : 'Planificada'}</small></button>`).join('') || '<p class="empty">—</p>'}</div>`;
+    ${xs.map((s) => `<button class="sess ${s.status}" data-act="editSession" data-id="${s.id}" data-aid="${s.who.id}">${many ? `<span class="who">${esc(s.who.name)}</span>` : ''}<b>${esc(s.name)}</b><small>${s.time ? esc(s.time) + ' · ' : ''}${s.status === 'completed' ? 'Hecha' : 'Planificada'}${s.garmin_id ? ' · Garmin' : ''}${s.strava_id && s.who.user_id === me.id ? ' · Strava' : ''}</small></button>`).join('') || '<p class="empty">—</p>'}</div>`;
   }).join('');
   return `<div class="weeknav"><button class="btn" data-week="-1">‹ Anterior</button><b>${dShort(from)} – ${dShort(to)}</b><button class="btn" data-week="1">Siguiente ›</button></div><section class="week">${daysHtml}</section>`;
 }
@@ -185,7 +185,7 @@ async function sessionDialog(s, aid) {
    <div class="grid3"><label>Fecha<input type="date" id="s-date" value="${esc(s.date)}" required></label><label>Hora<input type="time" id="s-time" value="${esc(s.time ?? '')}"></label><label>Estado<select id="s-status"><option value="planned">Planificada</option><option value="completed" ${s.status === 'completed' ? 'selected' : ''}>Hecha</option></select></label></div>
    <label>Nombre<input id="s-name" value="${esc(s.name ?? '')}" placeholder="Pista · 6 × 1000 a 3:40" required></label>
    <div class="grid3"><label>Tipo<select id="s-type">${Object.entries(SESSION_TYPES).map(([k, v]) => `<option value="${k}" ${k === s.type ? 'selected' : ''}>${v}</option>`).join('')}</select></label><label>Minutos<input id="s-min" type="number" min="0" value="${s.minutes ?? ''}"></label><label>Metros<input id="s-dist" type="number" min="0" value="${s.distance ?? ''}"></label></div>
-   <label>Notas<textarea id="s-notes" rows="2">${esc(s.notes ?? '')}</textarea></label><h3>Bloques, en orden</h3><div id="s-blocks">${blockEditor(blocks)}</div>`;
+   <div id="s-linked"></div><label>Notas<textarea id="s-notes" rows="2">${esc(s.notes ?? '')}</textarea></label><h3>Bloques, en orden</h3><div id="s-blocks">${blockEditor(blocks)}</div>`;
   const d = dialog(isNew ? 'Nueva sesión' : 'Editar sesión', inner(), async (d) => {
     const row = validateSession({ ...(isNew ? {} : { id: s.id }), athlete_id: d.querySelector('#s-aid').value, date: d.querySelector('#s-date').value, time: d.querySelector('#s-time').value || null, status: d.querySelector('#s-status').value,
       name: d.querySelector('#s-name').value.trim(), type: d.querySelector('#s-type').value, minutes: Number(d.querySelector('#s-min').value) || null, distance: Number(d.querySelector('#s-dist').value) || null, notes: d.querySelector('#s-notes').value.trim(), blocks: readBlocks(d).filter((b) => b.exercises.length || b.title) });
@@ -198,6 +198,12 @@ async function sessionDialog(s, aid) {
   };
   const redraw = () => { blocks = blocks.map((b) => ({ ...b, exercises: b.exercises.length ? b.exercises : [{ name: '', dose: '', rest: '' }] })); d.querySelector('#s-blocks').innerHTML = blockEditor(blocks); wire(); };
   wire();
+  if (s.garmin_id || s.strava_id) {
+    const self = athletes.find((a) => a.id === aid)?.user_id === me.id, g = s.garmin_id ? await db.garminActivity(aid, s.garmin_id) : null;
+    const fmtMin = (m) => (m >= 60 ? `${Math.floor(m / 60)} h ${String(Math.round(m % 60)).padStart(2, '0')} min` : `${Math.round(m)} min`);
+    d.querySelector('#s-linked').innerHTML = `<div class="linked">${g ? `<p><b>Garmin</b> · ${esc(g.time ?? '')} · ${fmtMin(g.minutes ?? 0)}${g.distance ? ` · ${(g.distance / 1000).toLocaleString('es-ES', { maximumFractionDigits: 2 })} km` : ''}${g.hr ? ` · FC media ${Math.round(g.hr)}` : ''}${g.sets?.length ? ` · ${g.sets.length} series` : ''}${g.laps?.length ? ` · ${g.laps.length} vueltas` : ''}</p>` : s.garmin_id ? '<p><b>Garmin</b> · vinculada</p>' : ''}
+     ${s.strava_id && self ? `<p><a href="https://www.strava.com/activities/${encodeURIComponent(s.strava_id)}" target="_blank" rel="noopener">Ver en Strava</a></p>` : ''}</div>`;
+  }
   d.querySelector('#s-del')?.addEventListener('click', () => guard(async () => { if (!confirm('¿Borrar esta sesión?')) return; await db.deleteSession(s.id); d.close(); toast('Sesión borrada'); await refresh(); }));
 }
 

@@ -67,3 +67,4 @@ dialog{background:var(--card);color:var(--text);border:0;border-radius:22px;padd
 @media(min-width:760px){.tgrid{grid-template-columns:repeat(3,minmax(0,1fr))}.week{grid-template-columns:repeat(7,minmax(0,1fr))}.day{align-content:start;min-height:180px}.list{grid-template-columns:repeat(2,minmax(0,1fr))}.list .card{width:auto;margin:0 0 12px}.list{padding:0 16px;gap:12px}}
 @media(max-width:520px){.ex{grid-template-columns:1fr 1fr}.grid3{grid-template-columns:1fr 1fr}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.linked{background:var(--card2);border-radius:12px;padding:10px 12px;display:grid;gap:4px;font-size:14px}.linked a{color:var(--fire);font-weight:600}
