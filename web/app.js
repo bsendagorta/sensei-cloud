@@ -48,7 +48,7 @@ function renderLogin(sent = false) {
 // ── Estructura: cabecera + contenido + barra inferior ──
 function tabs() {
   const admin = me.role === 'admin';
-  const self = selfId(), own = S.view === 'athlete' && S.aid === self;
+  const self = selfId(), own = S.view === 'athlete' && S.aid === self && (S.asSelf || !admin);
   const items = admin ? [['home', 'Equipo', 'team'], ...(self ? [['me', 'Mi entreno', 'flame']] : []), ['calendar', 'Calendario', 'cal'], ['profile', 'Perfil', 'user']] : [['athlete', 'Hoy', 'flame'], ['calendar', 'Calendario', 'cal'], ['profile', 'Perfil', 'user']];
   const sel = (v) => (admin ? (v === 'me' ? own : v === 'home' ? S.view === 'home' || (S.view === 'athlete' && !own) : S.view === v) : S.view === v);
   return `<nav class="tabbar">${items.map(([v, label, ic]) => `<button data-nav="${v}" aria-selected="${sel(v)}">${icon(ic)}<span>${label}</span></button>`).join('')}</nav>`;
@@ -76,8 +76,8 @@ async function render() {
 }
 
 function bind() {
-  app().querySelectorAll('[data-nav]').forEach((b) => (b.onclick = () => { const v = b.dataset.nav; if (v === 'me') { S.view = 'athlete'; S.aid = selfId(); S.sub = 'hoy'; } else { S.view = v; if (v === 'athlete' && me.role !== 'admin') S.aid = selfId(); } render(); }));
-  app().querySelectorAll('[data-open]').forEach((b) => (b.onclick = () => { S.view = 'athlete'; S.aid = b.dataset.open; S.sub = 'hoy'; render(); }));
+  app().querySelectorAll('[data-nav]').forEach((b) => (b.onclick = () => { const v = b.dataset.nav; if (v === 'me') { S.view = 'athlete'; S.aid = selfId(); S.sub = 'hoy'; S.asSelf = true; } else { S.view = v; if (v === 'athlete' && me.role !== 'admin') S.aid = selfId(); } render(); }));
+  app().querySelectorAll('[data-open]').forEach((b) => (b.onclick = () => { S.view = 'athlete'; S.aid = b.dataset.open; S.sub = 'hoy'; S.asSelf = false; render(); }));
   app().querySelectorAll('[data-sub]').forEach((b) => (b.onclick = () => { S.sub = b.dataset.sub; render(); }));
   app().querySelectorAll('[data-week]').forEach((b) => (b.onclick = () => { S.week = addDays(S.week, Number(b.dataset.week) * 7); render(); }));
   app().querySelectorAll('[data-act]').forEach((b) => (b.onclick = () => guard(() => ACTIONS[b.dataset.act](b.dataset))));
@@ -93,7 +93,7 @@ async function viewTeam() {
     const left = a.exam_date ? days(now, a.exam_date) : null;
     return `<button class="card athlete" data-open="${a.id}"><div class="a-top"><div><b>${esc(a.name)}</b><small>${esc(a.exam_name || 'Sin oposición')}${left != null ? ` · ${left} días` : ''}</small></div><span class="pill t-${tone(sm.avg)}">${sm.avg != null ? n1(sm.avg) : '—'}</span></div>
      <div class="mini-bars">${sm.rows.map((r) => `<i class="t-${tone(r.l?.nota)}" style="height:${r.l?.nota != null ? Math.max(8, (Math.min(10, r.l.nota) - 4) / 6 * 100) : 8}%" title="${esc(r.t.name)}"></i>`).join('')}</div>
-     ${r || w.base ? `<p class="a-state">${r ? `<span class="r-dot v-${r.verdict}"></span>${esc(r.text)}${r.stale ? ` (${dShort(r.date)})` : ''}` : ''}${w.base ? `<span class="muted"> · ${Math.round(w.current.minutes)} min esta semana (${Math.round((w.current.minutes / w.base) * 100)} %)</span>` : ''}</p>` : ''}
+     ${r || w.base ? `<p class="a-state">${r ? `<span class="r-dot v-${r.verdict}"></span>${esc(r.text)}${r.stale ? ` (${dShort(r.date)})` : ''}` : ''}${w.base ? `<span class="muted"> · ${Math.round(w.current.minutes)} min esta semana (${paceVs(w)} % de lo habitual a estas alturas)</span>` : ''}</p>` : ''}
      <p class="muted">${sm.weakest ? `Prioridad: ${esc(sm.weakest.t.name)} (${n1(sm.weakest.l.nota)})` : 'Sin controles todavía'}${next ? ` · Próxima: ${esc(next.name)} (${dShort(next.date)})` : ''}</p>${a.user_id ? '' : '<p class="tag">Aún no ha entrado</p>'}</button>`;
   }));
   return `<header class="top"><h1>Equipo</h1><button class="icon-btn" data-act="newAthlete" aria-label="Añadir deportista">${icon('plus')}</button></header>
@@ -118,19 +118,23 @@ function muscleState(sessions, acts, now) {
 const ready = (r) => !r ? `<section class="card ready none"><h2>Estado de hoy</h2><p class="muted">Sin datos del reloj todavía.</p></section>` :
   `<section class="card ready v-${r.verdict}"><div class="r-top"><span class="r-dot"></span><div><h2>${esc(r.text)}</h2><p class="muted">${r.stale ? `Último dato del reloj: ${dShort(r.date)}` : 'Según tu noche'}${r.sleepH ? ` · ${n1(r.sleepH)} h de sueño` : ''}</p></div></div>
    <ul class="r-why">${r.reasons.map((x) => `<li>${esc(cap(x))}</li>`).join('')}</ul></section>`;
+// La semana en curso está a medias: se compara con la parte proporcional de tu semana media (lunes = 1/7, domingo = 7/7).
+const paceVs = (w) => { if (!w.base) return null; const part = (days(w.current.from, todayISO()) + 1) / 7; return Math.round((w.current.minutes / (w.base * part)) * 100); };
 function weekBars(w) {
   const max = Math.max(1, ...w.weeks.map((x) => x.minutes));
-  const vs = w.base ? Math.round((w.current.minutes / w.base) * 100) : null;
-  return `<section class="card"><div class="w-top"><h2>Carga semanal</h2><p class="muted">${Math.round(w.current.minutes)} min esta semana${vs != null ? ` · ${vs} % de tu media` : ''}</p></div>
+  const vs = paceVs(w);
+  return `<section class="card"><div class="w-top"><h2>Carga semanal</h2><p class="muted">${Math.round(w.current.minutes)} min esta semana${vs != null ? ` · ${vs} % de lo habitual a estas alturas` : ''}</p></div>
    <div class="wbars">${w.weeks.map((x, i) => `<div class="wb${i === w.weeks.length - 1 ? ' now' : ''}" title="${dShort(x.from)}: ${Math.round(x.minutes)} min, ${x.n} actividades"><i style="height:${Math.max(3, (x.minutes / max) * 100)}%"></i><span>${dShort(x.from).split(' ')[0]}</span></div>`).join('')}</div>
    ${w.base ? `<p class="foot">Media de las semanas anteriores: ${Math.round(w.base)} min. Datos del reloj (Garmin).</p>` : '<p class="foot">Sin actividades del reloj.</p>'}</section>`;
 }
 async function viewAthlete() {
   const a = athletes.find((x) => x.id === S.aid); if (!a) return '<p class="pad muted">Deportista no encontrado.</p>';
-  const own = a.user_id === me.id, coach = me.role === 'admin' && a.coach_id === me.id, canEdit = coach || own;
+  const isSelf = a.user_id === me.id, coachOf = me.role === 'admin' && a.coach_id === me.id;
+  // El admin ve a cualquier deportista en modo entrenador desde Equipo, y su propio entreno en modo deportista desde «Mi entreno».
+  const own = isSelf && (S.asSelf || !coachOf), coach = coachOf && !own, canEdit = coachOf || isSelf;
   const subs = [['hoy', 'Hoy'], ['prev', 'Previsión'], ['cal', 'Calendario'], ['ctl', 'Controles'], ...(coach ? [['tests', 'Pruebas']] : [])];
   const now = todayISO();
-  const head = `<header class="top">${coach && !own ? `<button class="icon-btn" data-nav="home" aria-label="Volver al equipo">${icon('back')}</button>` : ''}<div class="grow"><h1>${esc(own ? 'Hoy' : a.name)}</h1><small class="muted">${esc(cap(dLong(now)))}${own && coach ? ' · tu vista de deportista' : ''}</small></div></header>
+  const head = `<header class="top">${coach ? `<button class="icon-btn" data-nav="home" aria-label="Volver al equipo">${icon('back')}</button>` : ''}<div class="grow"><h1>${esc(own ? 'Hoy' : a.name)}</h1><small class="muted">${esc(cap(dLong(now)))}${own && coachOf ? ' · tu vista de deportista' : coach && isSelf ? ' · vista de entrenador' : ''}</small></div></header>
   <div class="seg">${subs.map(([k, l]) => `<button data-sub="${k}" aria-selected="${S.sub === k}">${l}</button>`).join('')}</div>`;
   if (S.sub === 'cal') return head + (await calendarFor([a], canEdit));
   if (S.sub === 'ctl') return head + (await controlsFor(a));
