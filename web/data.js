@@ -12,17 +12,19 @@ async function cloud() {
   return {
     mode: 'cloud',
     async me() {
-      const { data } = await sb.auth.getUser(); if (!data.user) return null;
-      const p = ok(await sb.from('profiles').select('*').eq('id', data.user.id).maybeSingle());
-      return { id: data.user.id, email: data.user.email, name: p?.name ?? data.user.email, role: p?.role ?? 'athlete' };
+      // getSession lee la sesión guardada (rápido y sin bloquear); getUser podía quedarse esperando al refrescar el token.
+      const { data } = await sb.auth.getSession(); const u = data.session?.user; if (!u) return null;
+      const p = ok(await sb.from('profiles').select('*').eq('id', u.id).maybeSingle());
+      return { id: u.id, email: u.email, name: p?.name ?? u.email, role: p?.role ?? 'athlete' };
     },
     async signInGoogle() { ok(await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname } })); },
     async signIn(email) { ok(await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } })); },
     async signOut() { await sb.auth.signOut(); },
-    onAuth(cb) { sb.auth.onAuthStateChange(() => cb()); },
+    // Nunca llamar a Supabase dentro del aviso (bloqueo interno de supabase-js): se aplaza con setTimeout.
+    onAuth(cb) { sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT') setTimeout(() => cb(ev), 0); }); },
     async athletes() { return ok(await sb.from('athletes').select('*').order('name')); },
     async createAthlete(a, template) {
-      const me = (await sb.auth.getUser()).data.user;
+      const me = (await sb.auth.getSession()).data.session?.user;
       const row = ok(await sb.from('athletes').insert({ ...a, coach_id: me.id }).select().single());
       const tests = (TEMPLATES[template]?.tests ?? []).map((t, i) => ({ ...t, athlete_id: row.id, sort: i }));
       if (tests.length) ok(await sb.from('tests').insert(tests));

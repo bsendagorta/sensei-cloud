@@ -22,7 +22,9 @@ async function boot() {
   await start();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
-async function start() {
+let starting = null;
+async function start() { if (starting) return starting; starting = start1().finally(() => (starting = null)); return starting; }
+async function start1() {
   me = await db.me();
   if (!me) return renderLogin();
   athletes = await db.athletes();
