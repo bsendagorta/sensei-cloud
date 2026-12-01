@@ -201,11 +201,11 @@ export function efforts(acts) {
       const work = (l) => !/WARMUP|RECOVERY|COOLDOWN|REST/i.test(l.intensity ?? '');
       const ls = a.laps.filter((l) => valid(l.distance) && valid(l.seconds) && l.distance > 0 && l.seconds > 0);
       const interval = ls.some((l) => /RECOVERY|REST/i.test(l.intensity ?? ''));
-      if (interval) for (const l of ls) if (work(l) && l.distance >= 300 && l.seconds / l.distance > 2.3) out.push({ sport: 'run', date: a.date, d: l.distance, t: l.seconds, src: 'serie', id: a.id, name: a.name });
+      if (interval) for (const l of ls) if (work(l) && l.distance >= 300 && l.seconds / l.distance > 0.13) out.push({ sport: 'run', date: a.date, d: l.distance, t: l.seconds, src: 'serie', id: a.id, name: a.name });
       for (const W of [1000, 2000, 3000, 5000, 10000]) {
         let best = null;
         for (let i = 0; i < ls.length; i++) { if (!work(ls[i])) continue; let d = 0, t = 0; for (let j = i; j < ls.length && work(ls[j]); j++) { d += ls[j].distance; t += ls[j].seconds; if (d >= W) { if (d <= W * 1.25 && (!best || t / d < best.t / best.d)) best = { d, t }; break; } } }
-        if (best && (!secs || best.d < a.distance - 200) && best.t / best.d > 2.3) out.push({ sport: 'run', date: a.date, d: best.d, t: best.t, src: 'tramo', id: a.id, name: a.name });
+        if (best && (!secs || best.d < a.distance - 200) && best.t / best.d > 0.13) out.push({ sport: 'run', date: a.date, d: best.d, t: best.t, src: 'tramo', id: a.id, name: a.name });
       }
     }
   }
