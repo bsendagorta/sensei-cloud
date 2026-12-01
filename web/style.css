@@ -101,3 +101,7 @@ details summary{cursor:pointer;color:var(--fire);font-weight:600;font-size:14px;
 .bt{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:6px}.bt th{text-align:left;color:var(--muted);font-weight:600;padding:6px 4px;border-bottom:1px solid var(--line)}.bt td{padding:6px 4px;border-bottom:1px solid var(--line)}
 .bt .ok{color:var(--go)}.bt .up{color:var(--ok)}.bt .no{color:var(--warn)}
 @media(min-width:760px){.pv-grid{grid-template-columns:repeat(2,minmax(0,1fr));padding:0 16px;gap:12px}.pv-grid .card{width:auto;margin:0}}
+/* Conexiones */
+.conn{display:grid;gap:10px}.c-top{display:flex;gap:12px;align-items:center}.c-top b{font-size:16px}
+.c-logo{width:40px;height:40px;border-radius:10px;display:grid;place-items:center;font-weight:800;color:#fff;flex:none}.c-logo.strava{background:#fc4c02}.c-logo.garmin{background:#007cc3}
+.strava-btn{background:#fc4c02;color:#fff}.danger-t{color:var(--stop)}.c-act{flex-wrap:wrap}

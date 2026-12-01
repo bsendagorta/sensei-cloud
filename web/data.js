@@ -41,6 +41,12 @@ async function cloud() {
     async saveSession(s) { return ok(await sb.from('sessions').upsert({ ...s, updated_at: new Date().toISOString() }).select().single()); },
     async deleteSession(id) { ok(await sb.from('sessions').delete().eq('id', id)); },
     async wellness(aid, from) { return ok(await sb.from('garmin_wellness').select('*').eq('athlete_id', aid).gte('date', from).order('date')); },
+    // Strava: lo gestiona la función del servidor «strava» (los tokens nunca llegan al navegador).
+    async strava(action, aid, extra = {}) {
+      const tok = (await sb.auth.getSession()).data.session?.access_token;
+      const r = await fetch(`${CONFIG.supabaseUrl}/functions/v1/strava?action=${action}`, { method: 'POST', headers: { Authorization: `Bearer ${tok}`, apikey: CONFIG.supabaseAnonKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ athlete_id: aid, ...extra }) });
+      const j = await r.json().catch(() => ({})); if (!r.ok || j.error) throw Error(j.error || `Error ${r.status} al hablar con Strava.`); return j;
+    },
     async garminActivities(aid, from) { return ok(await sb.from('garmin_activities').select('date,data').eq('athlete_id', aid).gte('date', from).order('date')).map((r) => ({ ...r.data, date: r.date })); },
     async garminActivity(aid, id) { return ok(await sb.from('garmin_activities').select('data').eq('athlete_id', aid).eq('id', id).maybeSingle())?.data ?? null; },
   };
@@ -100,6 +106,7 @@ function demo() {
     async wellness() { return []; },
     async garminActivity() { return null; },
     async garminActivities() { return []; },
+    async strava() { throw Error('Strava solo funciona con la nube configurada.'); },
     reset() { localStorage.removeItem(KEY); },
   };
 }

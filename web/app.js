@@ -20,6 +20,8 @@ async function boot() {
   db = await connect();
   db.onAuth(() => start());
   await start();
+  const h = /strava=(\w+)/.exec(location.hash)?.[1];
+  if (h) { history.replaceState(null, '', location.pathname); S.view = 'profile'; await render(); toast(h === 'ok' ? 'Strava conectado: actividades sincronizadas' : h === 'cancelado' ? 'Conexión con Strava cancelada' : 'No se pudo conectar Strava. Inténtalo de nuevo.'); }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
 let starting = null;
@@ -73,6 +75,7 @@ async function render() {
   else if (v === 'profile') body = viewProfile();
   app().innerHTML = `<main class="screen">${body}</main>${tabs()}`;
   bind();
+  if (v === 'profile') stravaBox();
 }
 
 function bind() {
@@ -235,11 +238,38 @@ async function testsFor(a) {
 
 // ── Perfil ──
 function viewProfile() {
+  const self = athletes.find((a) => a.user_id === me.id);
+  const conn = !self ? '' : `<h2 class="sec">Conexiones</h2>
+  <section class="card conn" id="conn-strava"><div class="c-top"><span class="c-logo strava">S</span><div class="grow"><b>Strava</b><p class="muted" id="strava-st">Comprobando…</p></div></div><div class="row c-act" id="strava-act"></div>
+   <p class="foot">Tus actividades de Strava solo las ves tú; tu entrenador no (lo exige Strava). Se emparejan con las de Garmin por la hora de inicio.</p></section>
+  <section class="card conn"><div class="c-top"><span class="c-logo garmin">G</span><div class="grow"><b>Garmin Connect</b><p class="muted">Se actualiza desde Sensei en tu Mac (sincronización de Garmin). Tu entrenador ve tus actividades y tu recuperación.</p></div></div>
+   <p class="foot">Garmin no tiene una conexión abierta como Strava: para conectarlo desde aquí hace falta que Garmin apruebe Sensei en su programa para desarrolladores.</p></section>`;
   const ios = /iPhone|iPad/.test(navigator.userAgent), standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   return `<header class="top"><h1>Perfil</h1></header><section class="card"><p><b>${esc(me.name)}</b></p><p class="muted">${esc(me.email)} · ${me.role === 'admin' ? 'Entrenador (admin)' : 'Deportista'}</p></section>
+  ${conn}
   ${standalone ? '' : `<section class="card"><h2>Instálala en tu iPhone</h2><ol class="steps"><li>Abre esta página en <b>Safari</b>.</li><li>Pulsa <b>Compartir</b> (el cuadrado con la flecha).</li><li>Elige <b>Añadir a pantalla de inicio</b> y pulsa <b>Añadir</b>.</li></ol>${ios ? '' : '<p class="muted">En Android: menú ⋮ → Instalar aplicación.</p>'}</section>`}
   ${db.mode === 'demo' ? `<section class="card"><p><b>Modo de prueba</b>: sin nube configurada. Los datos solo están en este navegador.</p><button class="btn" data-act="resetDemo">Volver a los datos de ejemplo</button></section>` : ''}
   <div class="row pad"><button class="btn" data-act="signOut">Cerrar sesión</button></div>`;
+}
+
+async function stravaBox() {
+  const self = athletes.find((a) => a.user_id === me.id), st = $('#strava-st'), act = $('#strava-act'); if (!self || !st) return;
+  try {
+    const s = await db.strava('status', self.id);
+    st.textContent = s.connected ? `Conectado${s.name ? ' como ' + s.name : ''} · ${s.activities} actividades` : 'Sin conectar';
+    act.innerHTML = s.connected ? `<button class="btn" data-sa="sync">Sincronizar ahora</button><button class="btn danger-t" data-sa="disconnect">Desconectar</button>` : `<button class="btn strava-btn" data-sa="connect">Conectar con Strava</button>`;
+  } catch (e) { st.textContent = e.message; act.innerHTML = ''; return; }
+  act.querySelectorAll('[data-sa]').forEach((b) => (b.onclick = () => guard(async () => {
+    const a = b.dataset.sa;
+    if (a === 'connect') { const { url } = await db.strava('connect', self.id); location.href = url; return; }
+    if (a === 'sync') { b.disabled = true; const r = await db.strava('sync', self.id); toast(r.added ? `${r.added} actividades de Strava actualizadas` : 'Strava ya estaba al día'); }
+    if (a === 'disconnect') {
+      if (!confirm('¿Desconectar Strava? Sensei dejará de recibir tus actividades.')) return;
+      const del = confirm('¿Borrar también de Sensei las actividades de Strava ya guardadas? (Aceptar = borrar, Cancelar = conservarlas). No se puede deshacer.');
+      await db.strava('disconnect', self.id, { delete_data: del }); toast('Strava desconectado');
+    }
+    await stravaBox();
+  })));
 }
 
 // ── Diálogos ──
