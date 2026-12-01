@@ -14,8 +14,9 @@ async function cloud() {
     async me() {
       // getSession lee la sesión guardada (rápido y sin bloquear); getUser podía quedarse esperando al refrescar el token.
       const { data } = await sb.auth.getSession(); const u = data.session?.user; if (!u) return null;
-      // Comprobación en segundo plano: si la sesión ya no vale en el servidor, se cierra aquí y se pide entrar de nuevo.
-      sb.auth.getUser().then(({ error }) => { if (error?.status === 403 || error?.status === 401) sb.auth.signOut({ scope: 'local' }); });
+      // Si la sesión ya no vale en el servidor (cerrada en otro dispositivo), se cierra aquí y se pide entrar de nuevo.
+      const chk = await Promise.race([sb.auth.getUser(), new Promise((r) => setTimeout(() => r({}), 6000))]);
+      if (chk.error?.status === 403 || chk.error?.status === 401) { await sb.auth.signOut({ scope: 'local' }); return null; }
       const p = ok(await sb.from('profiles').select('*').eq('id', u.id).maybeSingle());
       return { id: u.id, email: u.email, name: p?.name ?? u.email, role: p?.role ?? 'athlete', status: p?.status ?? 'pending' };
     },
