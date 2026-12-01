@@ -273,7 +273,7 @@ function enduranceConclusions(G, legs, weeksLeft) {
   const out = [];
   for (const l of legs) {
     const name = SPORT[l.sport];
-    if (!l.now) { out.push({ level: 'watch', text: `${name}: sin esfuerzos recientes de al menos ${Math.round(l.D * 0.25 / 100) / 10} km. Sin ellos no hay previsión de este segmento.` }); continue; }
+    if (!l.now) { out.push({ level: 'watch', text: `${name}: sin esfuerzos recientes de al menos ${(Math.round(l.D * 0.25 / 100) / 10).toLocaleString('es-ES')} km. Sin ellos no hay previsión de este segmento.` }); continue; }
     if (l.target && l.weekKm < l.target * 0.7) out.push({ level: 'watch', text: `${name}: ${l.weekKm.toLocaleString('es-ES', { maximumFractionDigits: 1 })} km/semana en las últimas 4 semanas; para ${G.name.toLowerCase()} se suele trabajar en torno a ${l.target} km (referencia general).` });
     const needLong = l.sport === 'swim' ? 0.8 : l.sport === 'bike' ? 0.75 : G.legs.length > 1 ? 0.6 : 0.75;
     if (l.longest < l.D * needLong && l.D >= 5000) out.push({ level: 'watch', text: `${name}: tu sesión más larga en 6 semanas es de ${(l.longest / 1000).toLocaleString('es-ES', { maximumFractionDigits: 1 })} km; la prueba pide ${(l.D / 1000).toLocaleString('es-ES', { maximumFractionDigits: 1 })} km.` });
