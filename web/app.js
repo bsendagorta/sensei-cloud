@@ -112,9 +112,10 @@ function bind() {
 const goalOptions = (sel) => `<optgroup label="Oposición">${Object.entries(GOALS).filter(([, g]) => g.kind === 'tests').map(([k, g]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</optgroup><optgroup label="Resistencia (sin controles)">${Object.entries(GOALS).filter(([, g]) => g.kind === 'endurance').map(([k, g]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</optgroup>`;
 async function viewTeam() {
   const now = todayISO(), to = addDays(now, 14);
-  const pend = (await db.pending()).filter((p) => p.status === 'pending');
+  const allReq = await db.pending(), pend = allReq.filter((p) => p.status === 'pending'), rej = allReq.filter((p) => p.status === 'rejected');
   const reqs = pend.length ? `<h2 class="sec">Solicitudes de acceso</h2><section class="list">${pend.map((p) => `<div class="card req"><div><b>${esc(p.name || p.email)}</b><small class="muted">${esc(p.email)} · ${dShort(p.created_at.slice(0, 10))}</small></div>
-    <label>Objetivo<select id="goal-${p.id}">${goalOptions('aena_h')}</select></label><div class="row"><button class="btn primary" data-act="approve" data-uid="${p.id}">Aprobar</button><button class="btn danger-t" data-act="reject" data-uid="${p.id}">Rechazar</button></div></div>`).join('')}</section>` : '';
+    <label>Objetivo<select id="goal-${p.id}">${goalOptions('aena_h')}</select></label><div class="row"><button class="btn primary" data-act="approve" data-uid="${p.id}">Aprobar</button><button class="btn danger-t" data-act="reject" data-uid="${p.id}">Rechazar</button><button class="btn danger-t" data-act="delAccount" data-uid="${p.id}" data-name="${esc(p.email)}">Eliminar</button></div></div>`).join('')}</section>` : '';
+  const rejs = rej.length ? `<details class="pad rej"><summary>Accesos rechazados (${rej.length})</summary><ul class="ctl">${rej.map((p) => `<li><div><b>${esc(p.name || p.email)}</b><small>${esc(p.email)}</small></div><div></div><button class="btn danger-t" data-act="delAccount" data-uid="${p.id}" data-name="${esc(p.email)}">Eliminar</button></li>`).join('')}</ul></details>` : '';
   const cards = await Promise.all(athletes.map(async (a) => {
     const [tests, controls, sessions, well, acts] = await Promise.all([db.tests(a.id), db.controls(a.id), db.sessions(a.id, now, to), db.wellness(a.id, addDays(now, -10)), db.garminActivities(a.id, addDays(now, -63))]);
     const sm = summary(tests, controls, now, a.exam_date), next = sessions.find((s) => s.status === 'planned');
@@ -125,7 +126,7 @@ async function viewTeam() {
      ${r || w.base ? `<p class="a-state">${r ? `<span class="r-dot v-${r.verdict}"></span>${esc(r.text)}${r.stale ? ` (${dShort(r.date)})` : ''}` : ''}${w.base ? `<span class="muted"> · ${Math.round(w.current.minutes)} min esta semana (${paceVs(w)} % de lo habitual a estas alturas)</span>` : ''}</p>` : ''}
      <p class="muted">${E ? esc(E.conclusions[0]?.text ?? 'Sin datos del reloj todavía') : sm.weakest ? `Prioridad: ${esc(sm.weakest.t.name)} (${n1(sm.weakest.l.nota)}) · último control` : 'Sin controles todavía'}${next ? ` · Próxima: ${esc(next.name)} (${dShort(next.date)})` : ''}</p>${a.user_id ? '' : '<p class="tag">Aún no ha entrado</p>'}</button>`;
   }));
-  return reqs + `<header class="top"><h1>Equipo</h1>${modeSwitch()}<button class="icon-btn" data-act="newAthlete" aria-label="Añadir deportista">${icon('plus')}</button></header>
+  return reqs + rejs + `<header class="top"><h1>Equipo</h1>${modeSwitch()}<button class="icon-btn" data-act="newAthlete" aria-label="Añadir deportista">${icon('plus')}</button></header>
   <section class="list">${cards.join('') || '<p class="muted pad">Añade tu primer deportista con el botón +. Puedes añadirte a ti mismo con tu email.</p>'}</section>`;
 }
 
@@ -297,13 +298,14 @@ async function controlsFor(a) {
 // ── Pruebas y datos del deportista (solo entrenador) ──
 async function testsFor(a) {
   const tests = await db.tests(a.id), G = goalOf(a);
+  const danger = a.user_id === me.id ? '' : `<section class="card danger-zone"><h2>Eliminar deportista</h2><p class="muted">Borra su ficha y todo lo suyo: controles, sesiones, datos de Garmin y Strava. No se puede deshacer.</p><div class="row c-act"><button class="btn danger-t" data-act="delAthlete" data-aid="${a.id}" data-account="0">Eliminar ficha</button>${a.user_id ? `<button class="btn danger" data-act="delAthlete" data-aid="${a.id}" data-account="1">Eliminar ficha y cuenta</button>` : ''}</div>${a.user_id ? '<p class="foot">«Ficha y cuenta» también borra su acceso: si vuelve a entrar, tendrá que pedir permiso de nuevo.</p>' : ''}</section>`;
   const top = `<section class="card form"><h2>Objetivo</h2><label>Tipo<select id="f-goal">${goalOptions(a.goal ?? 'aena_h')}</select></label><label>Nombre de la prueba<input id="f-exam" value="${esc(a.exam_name ?? '')}"></label><label>Fecha del examen<input type="date" id="f-date" value="${esc(a.exam_date ?? '')}"></label><label class="check"><input type="checkbox" id="f-conf" ${a.exam_date_confirmed ? 'checked' : ''}> Fecha confirmada</label><button class="btn primary" data-act="saveAthlete" data-aid="${a.id}">Guardar</button></section>`;
-  if (G.kind === 'endurance') return top + `<section class="card"><p class="muted">${esc(G.name)}: ${G.legs.map(([sp, d]) => `${SPORT[sp].toLowerCase()} ${(d / 1000).toLocaleString('es-ES', { maximumFractionDigits: 3 })} km`).join(' · ')}. Sin controles: la previsión sale de sus actividades del reloj.</p></section>`;
+  if (G.kind === 'endurance') return top + danger + `<section class="card"><p class="muted">${esc(G.name)}: ${G.legs.map(([sp, d]) => `${SPORT[sp].toLowerCase()} ${(d / 1000).toLocaleString('es-ES', { maximumFractionDigits: 3 })} km`).join(' · ')}. Sin controles: la previsión sale de sus actividades del reloj.</p></section>`;
   return top + `<h2 class="sec">Pruebas y baremo</h2><p class="muted pad">La nota es lineal: la marca del 5 y la del 10. Para el 1500, en segundos (4:37 = 277).</p>
   <section class="list">${tests.map((t) => `<div class="card form test" data-tid="${t.id}"><div class="row"><input class="t-name" value="${esc(t.name)}" aria-label="Nombre"><button class="x" data-act="delTest" data-id="${t.id}" aria-label="Borrar prueba">×</button></div>
    <div class="grid3"><label>Unidad<select class="t-unit">${['reps', 's', 'cm', 'min:s', 'm', 'kg'].map((u) => `<option ${u === t.unit ? 'selected' : ''}>${u}</option>`).join('')}</select></label><label>Marca del 5<input class="t-5" inputmode="decimal" value="${t.at5}"></label><label>Marca del 10<input class="t-10" inputmode="decimal" value="${t.at10}"></label></div>
    <label>Protocolo<input class="t-proto" value="${esc(t.protocol ?? '')}"></label></div>`).join('')}</section>
-  <div class="row pad"><button class="btn" data-act="addTest" data-aid="${a.id}">${icon('plus')} Añadir prueba</button><button class="btn primary" data-act="saveTests" data-aid="${a.id}">Guardar pruebas</button></div>`;
+  <div class="row pad"><button class="btn" data-act="addTest" data-aid="${a.id}">${icon('plus')} Añadir prueba</button><button class="btn primary" data-act="saveTests" data-aid="${a.id}">Guardar pruebas</button></div>` + danger;
 }
 
 // ── Perfil ──
@@ -456,6 +458,16 @@ const ACTIONS = {
     toast('Acceso aprobado'); await refresh();
   },
   async reject({ uid }) { if (!confirm('¿Rechazar el acceso de esta cuenta? No verá ningún dato.')) return; await db.review(uid, false, null); toast('Acceso rechazado'); await refresh(); },
+  async delAthlete({ aid, account }) {
+    const a = athletes.find((x) => x.id === aid), acc = account === '1';
+    if (!confirm(`¿Eliminar a ${a.name}${acc ? ' y su cuenta' : ''}? Se borran su ficha, controles, sesiones y datos de Garmin y Strava. No se puede deshacer.`)) return;
+    if (prompt(`Para confirmar, escribe su nombre: ${a.name}`)?.trim() !== a.name) { toast('No coincide el nombre: no se ha eliminado nada'); return; }
+    await db.deleteAthlete(aid, acc); toast(`${a.name} eliminado`); S.view = 'home'; S.aid = null; await refresh();
+  },
+  async delAccount({ uid, name }) {
+    if (!confirm(`¿Eliminar la cuenta ${name}? Si vuelve a entrar, tendrá que pedir acceso de nuevo. No se puede deshacer.`)) return;
+    await db.deleteAccount(uid); toast('Cuenta eliminada'); await refresh();
+  },
   async signOut() { await db.signOut(); },
   async resetDemo() { db.reset(); location.reload(); },
 };

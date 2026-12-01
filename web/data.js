@@ -26,6 +26,8 @@ async function cloud() {
     // Nunca llamar a Supabase dentro del aviso (bloqueo interno de supabase-js): se aplaza con setTimeout.
     onAuth(cb) { sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN' || ev === 'SIGNED_OUT') setTimeout(() => cb(ev), 0); }); },
     async pending() { return ok(await sb.from('profiles').select('id,email,name,status,created_at').neq('status', 'approved').order('created_at')); },
+    async deleteAthlete(aid, account) { return ok(await sb.rpc('delete_athlete', { p_athlete: aid, p_account: account })); },
+    async deleteAccount(uid) { return ok(await sb.rpc('delete_account', { p_user: uid })); },
     async review(uid, okay, goal) { return ok(await sb.rpc('review_user', { p_user: uid, p_ok: okay, p_goal: goal })); },
     async athletes() { return ok(await sb.from('athletes').select('*').order('name')); },
     async createAthlete(a, template) {
@@ -120,6 +122,8 @@ function demo() {
     async garminActivity() { return null; },
     async garminActivities() { return []; },
     async pending() { return []; },
+    async deleteAthlete() {},
+    async deleteAccount() {},
     async review() { return {}; },
     async seedTests() {},
     async strava() { throw Error('Strava solo funciona con la nube configurada.'); },
