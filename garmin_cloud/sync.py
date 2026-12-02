@@ -106,7 +106,12 @@ def activity_row(a: dict[str, Any], detail: dict[str, Any] | None) -> dict[str, 
            "hr": number(a.get("averageHR"), 1), "notes": "", "time": str(a.get("startTimeLocal") or "")[11:16] or None,
            "maxHr": number(a.get("maxHR"), 1), "aerobicTE": number(a.get("aerobicTrainingEffect"), 0),
            "anaerobicTE": number(a.get("anaerobicTrainingEffect"), 0), "load": number(a.get("activityTrainingLoad"), 0),
-           "teLabel": a.get("trainingEffectLabel"), "laps": [], "sets": []}
+           "teLabel": a.get("trainingEffectLabel"), "laps": [], "sets": [],
+           # Datos extra del resumen de la actividad (null si el reloj no los mide)
+           "elevGain": number(a.get("elevationGain"), 0), "cadence": number(a.get("averageRunningCadenceInStepsPerMinute") or a.get("averageBikingCadenceInRevPerMinute"), 0),
+           "power": number(a.get("avgPower"), 0), "normPower": number(a.get("normPower"), 0), "vo2": number(a.get("vO2MaxValue"), 10, 95),
+           "stride": number(a.get("avgStrideLength"), 0), "gct": number(a.get("avgGroundContactTime"), 0), "vosc": number(a.get("avgVerticalOscillation"), 0),
+           "maxSpeed": number(a.get("maxSpeed"), 0), "calories": number(a.get("calories"), 0)}
     detail = detail or {}
     for i, lap in enumerate((detail.get("splits") or {}).get("lapDTOs") or []):
         dist, secs = number(lap.get("distance"), 0.1), number(lap.get("duration"), 0.1)
@@ -266,6 +271,9 @@ def sync_one(aid: str, g: dict[str, Any]) -> None:
         if (h.get("acts_done") and ds[-1] < floor) or h["well_empty"] >= 3:
             h["well_done"] = True
     budget = catch_up_details(api, aid, budget)
+    budget = catch_up_weather(api, aid, budget)
+    store_metrics(api, aid, today, first_metrics=not (g.get("metrics_since")))
+    g["metrics_since"] = g.get("metrics_since") or today.isoformat()
     pushed = push_workouts(api, aid)
     done = h.get("acts_done") and h.get("well_done")
     msg = (f"Sincronizado: {n_acts} actividades y {well} días de bienestar en esta pasada."
@@ -306,6 +314,57 @@ def push_workouts(api, aid: str) -> int:
         except Exception as e:  # noqa: BLE001
             rest("PATCH", f"sessions?id=eq.{s['id']}", json={"garmin_push": "error", "garmin_push_msg": f"Garmin no la aceptó: {str(e)[:200]}", "garmin_push_at": now})
     return n
+
+
+def catch_up_weather(api, aid: str, budget: int) -> int:
+    """Tiempo (temperatura, humedad, viento) de carreras y salidas en bici al aire libre, de la más reciente a la más antigua."""
+    if budget <= 0:
+        return budget
+    rows = rest("GET", f"garmin_activities?athlete_id=eq.{aid}&data->>weather=is.null&or=(data->>type.like.*running*,data->>type.like.*cycling*)&select=id,date,data&order=date.desc&limit={min(budget, 40)}") or []
+    for r in rows:
+        d = r["data"]
+        if re.search(r"treadmill|indoor|virtual|track", str(d.get("type", ""))):
+            w = {"indoor": True}
+        else:
+            try:
+                x = api.get_activity_weather(r["id"]) or {}
+            except Exception:  # noqa: BLE001
+                x = {}
+            f2c = lambda f: round((f - 32) * 5 / 9, 1) if isinstance(f, (int, float)) else None  # noqa: E731
+            w = {"temp": f2c(x.get("temp")), "feels": f2c(x.get("apparentTemp")), "humidity": number(x.get("relativeHumidity"), 0, 100),
+                 "wind": number(x.get("windSpeed"), 0), "desc": (x.get("weatherTypeDTO") or {}).get("desc")}
+            time.sleep(0.2)
+        budget -= 1
+        rest("POST", "garmin_activities", json=[{"athlete_id": aid, "id": r["id"], "date": r["date"], "data": {**d, "weather": w}}], headers={"Prefer": "resolution=merge-duplicates"})
+    return budget
+
+
+def store_metrics(api, aid: str, today: date, first_metrics: bool) -> None:
+    """Métricas de forma que calcula Garmin: VO2máx, estado de entrenamiento, predicciones de carrera, umbral láctico,
+    puntuación de resistencia, FTP y composición corporal. Se guardan tal cual (recortadas) y la app las interpreta."""
+    t = today.isoformat()
+    start = (today - timedelta(days=365 if first_metrics else 3)).isoformat()
+    calls = [("maxmet", lambda: api.get_max_metrics_range(start, t) if hasattr(api, "get_max_metrics_range") else api.get_max_metrics(t)),
+             ("training_status", lambda: api.get_training_status(t)),
+             ("race_predictions", lambda: api.get_race_predictions()),
+             ("lactate", lambda: api.get_lactate_threshold(latest=True)),
+             ("endurance", lambda: api.get_endurance_score(t)),
+             ("ftp", lambda: api.get_cycling_ftp()),
+             ("body", lambda: api.get_body_composition(start, t))]
+    rows = []
+    for kind, fn in calls:
+        try:
+            v = fn()
+        except Exception:  # noqa: BLE001  (no todos los relojes tienen todas las métricas)
+            v = None
+        if v:
+            txt = json.dumps(v, default=str)
+            if len(txt) > 200_000:
+                continue
+            rows.append({"athlete_id": aid, "date": t, "kind": kind, "data": json.loads(txt)})
+        time.sleep(0.2)
+    if rows:
+        rest("POST", "garmin_metrics", json=rows, headers={"Prefer": "resolution=merge-duplicates"})
 
 
 def fetch_detail(api, aid_g: str, kind: str):
