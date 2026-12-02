@@ -111,7 +111,8 @@ def activity_row(a: dict[str, Any], detail: dict[str, Any] | None) -> dict[str, 
            "elevGain": number(a.get("elevationGain"), 0), "cadence": number(a.get("averageRunningCadenceInStepsPerMinute") or a.get("averageBikingCadenceInRevPerMinute"), 0),
            "power": number(a.get("avgPower"), 0), "normPower": number(a.get("normPower"), 0), "vo2": number(a.get("vO2MaxValue"), 10, 95),
            "stride": number(a.get("avgStrideLength"), 0), "gct": number(a.get("avgGroundContactTime"), 0), "vosc": number(a.get("avgVerticalOscillation"), 0),
-           "maxSpeed": number(a.get("maxSpeed"), 0), "calories": number(a.get("calories"), 0)}
+           "maxSpeed": number(a.get("maxSpeed"), 0), "calories": number(a.get("calories"), 0),
+           "workoutId": a.get("workoutId")}
     detail = detail or {}
     for i, lap in enumerate((detail.get("splits") or {}).get("lapDTOs") or []):
         dist, secs = number(lap.get("distance"), 0.1), number(lap.get("duration"), 0.1)
@@ -275,11 +276,12 @@ def sync_one(aid: str, g: dict[str, Any]) -> None:
     store_metrics(api, aid, today, first_metrics=not (g.get("metrics_since")))
     g["metrics_since"] = g.get("metrics_since") or today.isoformat()
     pushed = push_workouts(api, aid)
+    matched = match_sessions(aid)
     done = h.get("acts_done") and h.get("well_done")
     msg = (f"Sincronizado: {n_acts} actividades y {well} días de bienestar en esta pasada."
            + ("" if done else f" Importando tu historial: vas por {h['acts_to'][:7] if not h.get('acts_done') else h['well_to'][:7]}."))
     set_garmin(aid, {**g, "hist": h, "status": "ok", "message": msg, "last_sync": datetime.now(timezone.utc).isoformat()})
-    log(stage="sync", ok=True, actividades=n_acts, dias=well, historial_completo=bool(done), enviadas=pushed)
+    log(stage="sync", ok=True, actividades=n_acts, dias=well, historial_completo=bool(done), enviadas=pushed, emparejadas=matched)
 
 
 def push_workouts(api, aid: str) -> int:
@@ -365,6 +367,47 @@ def store_metrics(api, aid: str, today: date, first_metrics: bool) -> None:
         time.sleep(0.2)
     if rows:
         rest("POST", "garmin_metrics", json=rows, headers={"Prefer": "resolution=merge-duplicates"})
+
+
+def kind_of(t: str, name: str = "") -> str:
+    t, n = (t or "").lower(), (name or "").lower()
+    if "run" in t or re.match(r"(pista|rodaje|carrera|control|fondo|series|tirada|regenerativo|espec[ií]fico)", n):
+        return "run"
+    if any(k in t for k in ("cycl", "bik", "ride")) or n.startswith("bici"):
+        return "bike"
+    if "swim" in t or n.startswith("nata"):
+        return "swim"
+    if "strength" in t or n.startswith(("gimnasio", "fuerza", "cuerda", "funcional")):
+        return "strength"
+    if re.search(r"meditation|breathwork|sauna|walking|yoga_?nidra", t) or n.startswith("sauna"):
+        return "rest"
+    return "other"
+
+
+def match_sessions(aid: str) -> int:
+    """Reconoce los entrenamientos hechos: cada sesión planificada (de hoy hacia atrás, 21 días) se une a la actividad de Garmin
+    de ese día que le corresponde y pasa a «hecha». Primero la que se hizo con el entrenamiento enviado al reloj; si no, la del mismo
+    deporte (la más larga). Nunca une dos sesiones a la misma actividad."""
+    today = date.today().isoformat()
+    since = (date.today() - timedelta(days=21)).isoformat()
+    todo = rest("GET", f"sessions?athlete_id=eq.{aid}&status=eq.planned&garmin_id=is.null&date=gte.{since}&date=lte.{today}&select=id,date,name,type,minutes,garmin_workout_id") or []
+    n = 0
+    for s in todo:
+        acts = rest("GET", f"garmin_activities?athlete_id=eq.{aid}&date=eq.{s['date']}&select=id,data") or []
+        used = {r["garmin_id"] for r in rest("GET", f"sessions?athlete_id=eq.{aid}&date=eq.{s['date']}&garmin_id=not.is.null&select=garmin_id") or []}
+        free = [a for a in acts if a["id"] not in used and kind_of(a["data"].get("type"), a["data"].get("name")) != "rest"]
+        want = kind_of(s.get("type"), s.get("name"))
+        pick = next((a for a in free if s.get("garmin_workout_id") and str(a["data"].get("workoutId")) == str(s["garmin_workout_id"])), None)
+        if not pick:
+            same = [a for a in free if kind_of(a["data"].get("type"), a["data"].get("name")) == want or want == "other"]
+            pick = max(same, key=lambda a: a["data"].get("minutes") or 0) if same else None
+        if not pick:
+            continue
+        d = pick["data"]
+        rest("PATCH", f"sessions?id=eq.{s['id']}", json={"status": "completed", "garmin_id": pick["id"], "time": d.get("time"),
+             **({"minutes": round(d["minutes"])} if not s.get("minutes") and d.get("minutes") else {})})
+        n += 1
+    return n
 
 
 def fetch_detail(api, aid_g: str, kind: str):
