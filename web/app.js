@@ -304,7 +304,8 @@ async function viewAthlete() {
     // Arriba lo que importa: el análisis de Sensei (Claude) y la tabla de previsión. Todo lo demás, plegado.
     const view = D.end ? enduranceView(a, D, coach) : D.m ? conoceView(a, D, coach) : previsionFor(a, D), cut = view.indexOf('<!--more-->');
     const main = cut >= 0 ? view.slice(0, cut) : view, rest = cut >= 0 ? view.slice(cut) : '';
-    return head + aiCard(a, D) + main + `<details class="more-model"><summary>Más datos del modelo</summary>${rest}${twinView(a, D, coach)}${coach ? seqView(D.twin) : ''}${learnView(D, coach)}</details>`;
+    // La tabla y los datos del modelo se siguen calculando (y alimentan el análisis), pero no se enseñan: solo el entrenador puede desplegarlos.
+    return head + aiCard(a, D) + (D.ai ? '' : main) + (coach ? `<details class="more-model"><summary>Datos del modelo (entrenador)</summary>${D.ai ? main : ''}${rest}${twinView(a, D, coach)}${seqView(D.twin)}${learnView(D, coach)}</details>` : '');
   }
   const left = a.exam_date ? days(now, a.exam_date) : null, h = headline(D);
   const next = D.sessions.filter((s) => s.status === 'planned' && s.date >= now).slice(0, 3);
