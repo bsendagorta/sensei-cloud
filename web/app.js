@@ -1,7 +1,7 @@
 import { connect } from './data.js';
 import { TEMPLATES, SESSION_TYPES, nota, fmtValue, parseValue, days, addDays, monday, todayISO, level, gapText, summary, validateSession, lowerIsBetter, backtest, readiness, weekly, GOALS, goalOf, endurance, hms, paceTxt, SPORT, runChecks } from './core.js';
 import { conoceReady, conoceModel, learning } from './engine.js';
-import { twin, extraFactors, kindOf } from './twin.js';
+import { twin, extraFactors, kindOf, garminMetrics } from './twin.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -206,8 +206,8 @@ const needTxt = (t, sl, days) => { const lower = t.unit === 's' || t.unit === 'm
 // Todos los datos de la ficha, en una sola carga. El motor «Sensei te conoce» necesita el historial completo.
 async function athleteData(a) {
   const now = todayISO(), G = goalOf(a);
-  const [tests, controls, sessions, well, acts] = await Promise.all([db.tests(a.id), db.controls(a.id), db.sessions(a.id, '2000-01-01', addDays(now, 60)), db.wellness(a.id, '2000-01-01'), db.garminActivities(a.id, '2000-01-01')]);
-  const D = { now, G, tests, controls, sessions, well, acts, sm: summary(tests, controls, now, a.exam_date) };
+  const [tests, controls, sessions, well, acts, gm] = await Promise.all([db.tests(a.id), db.controls(a.id), db.sessions(a.id, '2000-01-01', addDays(now, 60)), db.wellness(a.id, '2000-01-01'), db.garminActivities(a.id, '2000-01-01'), db.garminMetrics(a.id).catch(() => [])]);
+  const D = { now, G, tests, controls, sessions, well, acts, sm: summary(tests, controls, now, a.exam_date) , gm: garminMetrics(gm ?? [])};
   if (G.kind === 'endurance') D.end = endurance(a.goal, acts, now, a.exam_date);
   else if (conoceReady(tests)) D.m = conoceModel(a, D, now);
   try { D.learn = learning(D, D, now); } catch (e) { console.warn('Aprendizaje:', e); D.learn = null; }
@@ -330,7 +330,8 @@ function planContext(a, D) {
         efecto_neto_positivo_tras_dias: T.cross ? Math.round(T.cross) : null,
         respuesta_por_tipo: T.responses.map((r) => ({ tipo: r.kind, vfc_dia_siguiente_pct: valid(r.hrv) ? Math.round(r.hrv * 100) : null, pulso_reposo_ppm: valid(r.rhr) ? Math.round(r.rhr * 10) / 10 : null, dias_en_recuperar_vfc: r.back, n: r.n })),
         vfc_7d_vs_base: valid(P.hrv7) && valid(P.hrv60) ? Math.round((P.hrv7 / P.hrv60 - 1) * 100) : null, pulso_reposo_7d: valid(P.rhr7) ? Math.round(P.rhr7) : null,
-        ritmo_umbral_min_km: T.paces.run?.threshold ? paceKm(T.paces.run.threshold) : null, bici_40km_kmh: T.paces.bike ? Math.round(T.paces.bike.kmh * 10) / 10 : null, natacion_100m: T.paces.swim ? hms(T.paces.swim.per100) : null };
+        ritmo_umbral_min_km: T.paces.run?.threshold ? paceKm(T.paces.run.threshold) : null,
+        garmin: D.gm ? { vo2max: D.gm.vo2?.value ?? null, umbral_lactico: D.gm.lt ? { ritmo: paceKm(D.gm.lt.pace), fc: D.gm.lt.hr } : null, prediccion_5k_10k: D.gm.race ? [hms(D.gm.race.r5), hms(D.gm.race.r10)] : null, estado: D.gm.status?.label ?? null, reparto_carga_mes: D.gm.balance?.text ?? null, ftp_w: D.gm.ftp?.watts ?? null } : null, bici_40km_kmh: T.paces.bike ? Math.round(T.paces.bike.kmh * 10) / 10 : null, natacion_100m: T.paces.swim ? hms(T.paces.swim.per100) : null };
     }
     c.carga_y_riesgo = { relacion_7_28: k.ratio != null ? Math.round(k.ratio * 100) / 100 : null, zona: k.zone, cambio_semana_pct: k.ramp != null ? Math.round(k.ramp * 100) : null, musculos_en_sobrecarga: k.over, molestias_recientes: k.recentPain, molestias_vs_carga: k.painInfo };
   }
@@ -438,7 +439,7 @@ function twinView(a, D, coach) {
   const pred = B.validated && valid(T.perfNow) ? (d) => { const p = T.perfAt(d); return valid(p) ? p / T.perfNow - 1 : null; } : null;
   const peak = T.peak, perm = (b) => (b ? `${(b * 30 > 0 ? '+' : '')}${(b * 30).toLocaleString('es-ES', { maximumFractionDigits: 1 })}` : '—');
   const effT = P.eff.trend, effTxt = effT && Math.abs(effT.t) >= 2 ? `${pct((effT.b * 30) / effT.my, 1)} al mes (${P.eff.n} carreras, tendencia clara)` : P.eff.n >= 6 ? `sin cambio demostrado (${P.eff.n} carreras)` : `faltan carreras continuas con pulso (${P.eff.n} de 6)`;
-  const thr = R.run?.threshold, zones = thr ? [['Z1 suave', thr * 1.25, null], ['Z2 aeróbico', thr * 1.12, thr * 1.25], ['Z3 tempo', thr * 1.04, thr * 1.12], ['Z4 umbral', thr * 0.97, thr * 1.04], ['Z5 VO2', null, thr * 0.97]] : [];
+  const GM = D.gm ?? {}, thr = GM.lt?.pace ?? R.run?.threshold, zones = thr ? [['Z1 suave', thr * 1.25, null], ['Z2 aeróbico', thr * 1.12, thr * 1.25], ['Z3 tempo', thr * 1.04, thr * 1.12], ['Z4 umbral', thr * 0.97, thr * 1.04], ['Z5 VO2', null, thr * 0.97]] : [];
   const state = `<section class="block"><h2 class="sec">Gemelo digital: forma y fatiga</h2>
     ${st ? `<div class="stats"><div><b class="mid ${st[1]}">${esc(cap(st[0]))}</b><span>${esc(st[2])}</span></div><div><b class="mid">${Math.round(T.today.fit)}</b><span>fitness</span></div><div><b class="mid">${Math.round(T.today.fat)}</b><span>fatiga</span></div><div><b class="mid">${T.today.form > 0 ? '+' : ''}${Math.round(T.today.form)}</b><span>forma hoy</span></div></div>` : ''}
     ${formChart(T, evIn ? ev : null)}
@@ -454,12 +455,19 @@ function twinView(a, D, coach) {
       ${valid(P.hrMax) ? `<div><dt>FC máxima observada</dt><dd>${Math.round(P.hrMax)} ppm (la 3.ª más alta registrada)</dd></div>` : ''}
       <div><dt>Eficiencia aeróbica (velocidad por latido)</dt><dd>${esc(effTxt)}</dd></div>
       ${R.run ? `<div><dt>Carrera, ritmos estimados</dt><dd>5 km ${hms(R.run.r5)} (${paceKm(R.run.r5 / 5)}), 10 km ${hms(R.run.r10)} (${paceKm(R.run.r10 / 10)})</dd></div>
-        <div><dt>Umbral (ritmo de 1 hora)</dt><dd>${paceKm(thr)}${R.run.learned ? ', con su exponente de fatiga personal' : ', con exponente general'}</dd></div>
-        <div><dt>Zonas de ritmo</dt><dd>${zones.map(([n, lo, hi]) => `${n} ${lo && hi ? `${paceKm(lo)}–${paceKm(hi).replace(' /km', '')}` : lo ? `más lento de ${paceKm(lo)}` : `más rápido de ${paceKm(hi)}`}`).join('; ')}</dd></div>` : ''}
+        <div><dt>Umbral (ritmo de 1 hora)</dt><dd>${paceKm(R.run.threshold)} según Sensei${R.run.learned ? ' (su curva personal)' : ''}${GM.lt ? `; ${paceKm(GM.lt.pace)}${GM.lt.hr ? ` a ${GM.lt.hr} ppm` : ''} según el umbral láctico de Garmin (${dShort(GM.lt.date)})` : ''}</dd></div>
+        <div><dt>Zonas de ritmo${GM.lt ? ' (desde el umbral láctico de Garmin)' : ''}</dt><dd>${zones.map(([n, lo, hi]) => `${n} ${lo && hi ? `${paceKm(lo)}–${paceKm(hi).replace(' /km', '')}` : lo ? `más lento de ${paceKm(lo)}` : `más rápido de ${paceKm(hi)}`}`).join('; ')}</dd></div>` : ''}
       ${R.bike ? `<div><dt>Bici 40 km</dt><dd>${n1(R.bike.kmh)} km/h (${hms(R.bike.t40)})</dd></div>` : ''}
       ${R.swim ? `<div><dt>Natación 1500 m</dt><dd>${hms(R.swim.per100)} /100 m${valid(R.swim.css) ? `, velocidad crítica ${hms(100 / R.swim.css)} /100 m` : ''}</dd></div>` : ''}
+      ${GM.vo2 ? `<div><dt>VO2máx (Garmin)</dt><dd>${n1(GM.vo2.value)}${GM.vo2.before ? `, ${GM.vo2.value >= GM.vo2.before.value ? '+' : ''}${n1(GM.vo2.value - GM.vo2.before.value)} desde ${dShort(GM.vo2.before.date)}` : ''}</dd></div>` : ''}
+      ${GM.race ? `<div><dt>Predicción de Garmin</dt><dd>5 km ${hms(GM.race.r5)}, 10 km ${hms(GM.race.r10)}${GM.race.r21 ? `, media ${hms(GM.race.r21)}` : ''}${R.run ? `; Sensei estima 5 km ${hms(R.run.r5)} y 10 km ${hms(R.run.r10)}` : ''}</dd></div>` : ''}
+      ${GM.status ? `<div><dt>Estado de entrenamiento (Garmin)</dt><dd>${esc(GM.status.label ?? '—')}${valid(GM.status.ratio) ? `, carga aguda/crónica ${n1(GM.status.ratio)}` : ''}</dd></div>` : ''}
+      ${GM.balance?.text ? `<div><dt>Reparto de la carga del mes</dt><dd>${esc(cap(GM.balance.text))}: suave ${Math.round(GM.balance.low)} (objetivo ${GM.balance.lowT.join('–')}), intenso ${Math.round(GM.balance.high)} (${GM.balance.highT.join('–')}), anaeróbico ${Math.round(GM.balance.anaer)} (${GM.balance.anaerT.join('–')})</dd></div>` : ''}
+      ${GM.endurance ? `<div><dt>Resistencia (Garmin)</dt><dd>${GM.endurance.score.toLocaleString('es-ES')}, nivel ${esc(GM.endurance.level)}</dd></div>` : ''}
+      ${GM.ftp ? `<div><dt>FTP en bici</dt><dd>${GM.ftp.watts} W${GM.weight ? ` (${n1(GM.ftp.watts / GM.weight.kg, 2)} W/kg)` : ''}</dd></div>` : ''}
+      ${GM.weight ? `<div><dt>Peso (Garmin)</dt><dd>${n1(GM.weight.kg)} kg, ${dShort(GM.weight.date)}</dd></div>` : ''}
       <div><dt>Luna hoy</dt><dd>${esc(T.moonToday.name)}, ${Math.round(T.moonToday.illum * 100)} % iluminada. Se mide si influye en su rendimiento; no se supone.</dd></div>
-    </dl><p class="foot">Ritmos: su mejor equivalente de las últimas 8 semanas con su curva distancia–tiempo. Son estimaciones de entreno, no marcas: un control real manda.</p></section>`;
+    </dl><p class="foot">Ritmos de Sensei: su mejor equivalente de las últimas 8 semanas con su curva distancia–tiempo. Las métricas «Garmin» las calcula el reloj con sus propios modelos. Todo son estimaciones: un control real manda.</p></section>`;
   if (!coach) return state + phys;
   const resp = T.responses, rec = T.recent;
   const effect = `<section class="block"><h2 class="sec">Cómo le afecta cada entrenamiento <span class="coach-only">solo entrenador</span></h2>

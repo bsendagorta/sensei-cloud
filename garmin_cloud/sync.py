@@ -33,8 +33,8 @@ H = {"apikey": SERVICE, "Authorization": f"Bearer {SERVICE}", "Content-Type": "a
 KEY: bytes = b""  # se carga de public.app_keys al empezar (la misma que usa la función «garmin»)
 FIRST_DAYS = 120       # primera descarga
 RECENT_DAYS = 4        # descargas siguientes (hoy y los 3 días anteriores)
-MAX_DETAIL = 60        # parciales/series por deportista y ejecución
-HIST_WELL = 45         # días de bienestar antiguos por ejecución
+MAX_DETAIL = 120       # parciales/series por deportista y ejecución
+HIST_WELL = 120        # días de bienestar antiguos por ejecución (cuanto antes esté el historial, antes aprende)
 
 
 def log(**kw: Any) -> None:
@@ -250,7 +250,7 @@ def sync_one(aid: str, g: dict[str, Any]) -> None:
     h.setdefault("well_to", start.isoformat())
     if not h.get("acts_done"):
         to = date.fromisoformat(h["acts_to"]) - timedelta(days=1)
-        frm = to - timedelta(days=364)
+        frm = to - timedelta(days=729)  # dos años de actividades por pasada
         old = safe(api.get_activities_by_date, frm.isoformat(), to.isoformat()) or []
         n, budget = store_activities(api, aid, old, budget)
         n_acts += n
@@ -271,7 +271,7 @@ def sync_one(aid: str, g: dict[str, Any]) -> None:
         if (h.get("acts_done") and ds[-1] < floor) or h["well_empty"] >= 3:
             h["well_done"] = True
     budget = catch_up_details(api, aid, budget)
-    budget = catch_up_weather(api, aid, budget)
+    catch_up_weather(api, aid, 60)  # presupuesto propio: no compite con parciales y series
     store_metrics(api, aid, today, first_metrics=not (g.get("metrics_since")))
     g["metrics_since"] = g.get("metrics_since") or today.isoformat()
     pushed = push_workouts(api, aid)

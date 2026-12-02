@@ -155,7 +155,11 @@ export function twin({ acts, well, sessions }, perf, now, opts = {}) {
   const from = addDays(now, -400), horizon = opts.until && opts.until > now ? opts.until : addDays(now, 21), to = horizon < addDays(now, 120) ? horizon : addDays(now, 120);
   const L = loadSeries(acts, well, opts.female, from, now);
   const hasData = L.total > 0;
-  const B = banister(L.byDay, perf.filter((p) => p.date > addDays(from, 42)), from, now);
+  // El modelo se ajusta con las sesiones de calidad, con todas (incluida la eficiencia de los rodajes) o solo con la eficiencia,
+  // y se queda el que mejor acierta dejando una fuera respecto a suponer la media. Si ninguno acierta, se dice.
+  const usable = perf.filter((p) => p.date > addDays(from, 42)), sets = [usable.filter((p) => p.src !== 'eficiencia'), usable, usable.filter((p) => p.src === 'eficiencia')];
+  const fits = sets.map((x, i) => [x, ['calidad', 'todas', 'eficiencia'][i]]).filter(([x]) => x.length >= 8).map(([x, set]) => ({ ...banister(L.byDay, x, from, now), set }));
+  const B = fits.filter((f) => f.validated).sort((a, b) => a.loo / a.naive - b.loo / b.naive)[0] ?? fits[0] ?? banister(L.byDay, usable, from, now);
   // Proyección con lo ya planificado (carga estimada de cada sesión por sus minutos y la carga por minuto típica de ese tipo).
   const fut = new Map(L.byDay), planned = [];
   for (const s of sessions.filter((s) => s.status === 'planned' && s.date > now && s.date <= to)) {
@@ -176,7 +180,9 @@ export function twin({ acts, well, sessions }, perf, now, opts = {}) {
   const recent = acts.filter((a) => !NOT_TRAINING.test(a.type ?? '') && days(a.date, now) <= 10 && days(a.date, now) >= 0).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 8)
     .map((a) => ({ date: a.date, name: a.name, kind: kindOf(a.type), load: valid(a.load) && a.load > 0 ? a.load : null, positiveFrom: valid(cross) && cross > 0 ? addDays(a.date, Math.round(cross)) : null }));
   // Factores extra puestos a prueba: forma del día y fase lunar.
-  const extra = perf.map((p) => { const x = S.get(addDays(p.date, -1)), m = moon(p.date); return { score: p.score, flags: { lunaLlena: m.full, lunaNueva: m.nueva }, vars: { forma: x ? x.fit - x.fat : null, luna: m.illum * 100 } }; });
+  const byId = new Map(acts.map((a) => [String(a.id), a]));
+  const extra = perf.map((p) => { const x = S.get(addDays(p.date, -1)), m = moon(p.date), w = byId.get(String(p.id))?.weather;
+    return { score: p.score, flags: { lunaLlena: m.full, lunaNueva: m.nueva, calor: valid(w?.temp) ? w.temp >= 24 : undefined }, vars: { forma: x ? x.fit - x.fat : null, luna: m.illum * 100, temp: valid(w?.temp) ? w.temp : null, humedad: valid(w?.humidity) ? w.humidity : null } }; });
   return { hasData, load: L, banister: B, today: today ? { fit: today.fit, fat: today.fat, form: today.fit - today.fat } : null, series, planned, peak,
     perfNow: perfAt(now), perfAt, recent, cross: valid(cross) && cross > 0 ? cross : null, responses: responses(acts, well), phys: physiology(acts, well, now), paces: paces(acts, now), extraItems: extra, moonToday: moon(now) };
 }
@@ -184,7 +190,7 @@ export function twin({ acts, well, sessions }, perf, now, opts = {}) {
 // Mismo análisis que Conoce (mediana por encima/debajo, o con/sin) para los factores extra.
 const pearson = (xs, ys) => { const mx = mean(xs), my = mean(ys); let a = 0, b = 0, c = 0; xs.forEach((x, i) => { a += (x - mx) * (ys[i] - my); b += (x - mx) ** 2; c += (ys[i] - my) ** 2; }); return b && c ? a / Math.sqrt(b * c) : null; };
 export function extraFactors(items) {
-  const out = [], FL = { lunaLlena: 'Luna llena (±2 días)', lunaNueva: 'Luna nueva (±2 días)' }, VA = { forma: ['Forma del día (fitness − fatiga)', ''], luna: ['Iluminación de la luna', '%'] };
+  const out = [], FL = { lunaLlena: 'Luna llena (±2 días)', lunaNueva: 'Luna nueva (±2 días)', calor: 'Calor (24 °C o más)' }, VA = { forma: ['Forma del día (fitness − fatiga)', ''], luna: ['Iluminación de la luna', '%'], temp: ['Temperatura', '°C'], humedad: ['Humedad', '%'] };
   for (const k of Object.keys(FL)) { const y = items.filter((i) => i.flags[k] === true), n = items.filter((i) => i.flags[k] === false), ok = y.length >= 2 && n.length >= 2;
     out.push({ key: k, kind: 'flag', label: FL[k], yes: y.length, no: n.length, n: y.length + n.length, delta: ok ? (median(y.map((i) => i.score)) - median(n.map((i) => i.score))) * 100 : null, conf: !ok ? 'Aprendiendo' : Math.min(y.length, n.length) >= 6 ? 'Patrón' : 'Indicio' }); }
   for (const k of Object.keys(VA)) { const p = items.filter((i) => valid(i.vars[k])); if (p.length < 4) { out.push({ key: k, kind: 'var', label: VA[k][0], n: p.length, delta: null, conf: 'Aprendiendo' }); continue; }
@@ -193,3 +199,29 @@ export function extraFactors(items) {
   return out;
 }
 export { hms };
+
+// ── Métricas que calcula Garmin (se muestran como lo que son: estimaciones de Garmin, no medidas de Sensei) ──
+const STATUS = { PRODUCTIVE: 'Productivo', MAINTAINING: 'Mantenimiento', RECOVERY: 'Recuperación', UNPRODUCTIVE: 'Improductivo', DETRAINING: 'Desentrenamiento', PEAKING: 'En pico de forma', OVERREACHING: 'Sobrecarga', STRAINED: 'Forzado', NO_STATUS: 'Sin estado' };
+const BALANCE = { AEROBIC_LOW_SHORTAGE: 'le falta volumen aeróbico suave', AEROBIC_HIGH_SHORTAGE: 'le falta trabajo aeróbico intenso', ANAEROBIC_SHORTAGE: 'le falta trabajo anaeróbico', BALANCED: 'equilibrada',
+  AEROBIC_LOW_FOCUS: 'centrada en aeróbico suave', AEROBIC_HIGH_FOCUS: 'centrada en aeróbico intenso', ANAEROBIC_FOCUS: 'centrada en anaeróbico' };
+export function garminMetrics(rows) {
+  const latest = (k) => rows.filter((r) => r.kind === k).sort((a, b) => (a.date < b.date ? 1 : -1))[0]?.data ?? null, out = {};
+  const mm = rows.filter((r) => r.kind === 'maxmet').flatMap((r) => (Array.isArray(r.data) ? r.data : [r.data]));
+  const vo2 = new Map(); for (const x of mm) { const g = x?.generic; if (g?.calendarDate && valid(g.vo2MaxPreciseValue ?? g.vo2MaxValue)) vo2.set(g.calendarDate, g.vo2MaxPreciseValue ?? g.vo2MaxValue); }
+  const ts = latest('training_status'); const recent = ts?.mostRecentVO2Max?.generic; if (recent?.calendarDate && valid(recent.vo2MaxPreciseValue)) vo2.set(recent.calendarDate, recent.vo2MaxPreciseValue);
+  const vs = [...vo2].sort((a, b) => (a[0] < b[0] ? -1 : 1));
+  if (vs.length) { const last = vs[vs.length - 1], ago = vs.filter(([d]) => d <= addDays(last[0], -90)).pop(); out.vo2 = { value: last[1], date: last[0], before: ago ? { value: ago[1], date: ago[0] } : null, series: vs }; }
+  const st = ts ? Object.values(ts.mostRecentTrainingStatus?.latestTrainingStatusData ?? {})[0] : null;
+  if (st) { const ph = String(st.trainingStatusFeedbackPhrase ?? '').replace(/_\d+$/, ''); const a = st.acuteTrainingLoadDTO ?? {};
+    out.status = { label: STATUS[ph] ?? null, acute: a.dailyTrainingLoadAcute ?? null, chronic: a.dailyTrainingLoadChronic ?? null, ratio: a.dailyAcuteChronicWorkloadRatio ?? null, acwr: a.acwrStatus ?? null }; }
+  const lb = ts ? Object.values(ts.mostRecentTrainingLoadBalance?.metricsTrainingLoadBalanceDTOMap ?? {})[0] : null;
+  if (lb) out.balance = { text: BALANCE[lb.trainingBalanceFeedbackPhrase] ?? null, low: lb.monthlyLoadAerobicLow, high: lb.monthlyLoadAerobicHigh, anaer: lb.monthlyLoadAnaerobic,
+    lowT: [lb.monthlyLoadAerobicLowTargetMin, lb.monthlyLoadAerobicLowTargetMax], highT: [lb.monthlyLoadAerobicHighTargetMin, lb.monthlyLoadAerobicHighTargetMax], anaerT: [lb.monthlyLoadAnaerobicTargetMin, lb.monthlyLoadAnaerobicTargetMax] };
+  const rp = latest('race_predictions'); if (rp && (rp.time5K || rp.time10K)) out.race = { r5: rp.time5K ?? null, r10: rp.time10K ?? null, r21: rp.timeHalfMarathon ?? null, r42: rp.timeMarathon ?? null };
+  const lt = latest('lactate'); const sh = lt?.speed_and_heart_rate;
+  if (sh && valid(sh.speed) && sh.speed > 0) out.lt = { pace: 1000 / (sh.speed * 10), hr: sh.heartRate ?? null, date: String(sh.calendarDate ?? '').slice(0, 10), power: lt?.power?.functionalThresholdPower ?? null };
+  const en = latest('endurance'); if (en && valid(en.overallScore)) out.endurance = { score: en.overallScore, level: en.overallScore >= en.classificationLowerLimitElite ? 'élite' : en.overallScore >= en.classificationLowerLimitSuperior ? 'superior' : en.overallScore >= en.classificationLowerLimitExpert ? 'experto' : en.overallScore >= en.classificationLowerLimitWellTrained ? 'muy entrenado' : en.overallScore >= en.classificationLowerLimitTrained ? 'entrenado' : 'intermedio' };
+  const ftp = latest('ftp'); if (ftp && valid(ftp.functionalThresholdPower)) out.ftp = { watts: ftp.functionalThresholdPower, date: String(ftp.calendarDate ?? '').slice(0, 10) };
+  const body = latest('body'); const wl = body?.dateWeightList?.[0]; if (wl && valid(wl.weight)) out.weight = { kg: wl.weight / 1000, date: wl.calendarDate };
+  return out;
+}

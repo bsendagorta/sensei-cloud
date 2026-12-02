@@ -41,9 +41,21 @@ function enduranceItems(acts, ctx, C, now) {
     const sc = es.map((e) => { const l = levelAt(prior, sp, e.d, K[sp], addDays(date, -1), 42, RF[sp]); return l ? l.eq / (e.t * (e.src === 'serie' ? RF[sp] : 1)) : null; }).filter((x) => x != null && x > 0.7 && x < 1.3);
     if (!sc.length) continue;
     const c = C.context(date, id, ctx);
-    out.push({ date, score: median(sc), flags: c.flags, vars: c.vars, src: 'resistencia' });
+    out.push({ date, id, score: median(sc), flags: c.flags, vars: c.vars, src: 'resistencia' });
   }
-  return out;
+  // Más datos, antes: cada carrera continua al aire libre con pulso también es una medida, por su eficiencia aeróbica
+  // (metros por minuto ÷ pulso medio) frente a su propia mediana de las 6 semanas anteriores. 1 = como siempre.
+  const eff = acts.filter((a) => /run/.test(a.type ?? '') && !/track|treadmill/.test(a.type ?? '') && Number.isFinite(a.hr) && a.hr > 90 && Number.isFinite(a.distance) && a.distance >= 3000
+    && Number.isFinite(a.minutes) && a.minutes >= 15 && !(a.laps ?? []).some((l) => /RECOVERY|REST/i.test(l.intensity ?? '')) && !bySession.has(String(a.id)))
+    .map((a) => ({ a, e: a.distance / a.minutes / a.hr }));
+  for (const { a, e } of eff) {
+    const prior = eff.filter((x) => x.a.date < a.date && x.a.date >= addDays(a.date, -42)).map((x) => x.e);
+    if (prior.length < 3) continue;
+    const sc = e / median(prior); if (!(sc > 0.8 && sc < 1.2)) continue;
+    const c = C.context(a.date, a.id, ctx);
+    out.push({ date: a.date, id: a.id, score: sc, flags: c.flags, vars: c.vars, src: 'eficiencia' });
+  }
+  return out.sort((x, y) => (x.date < y.date ? -1 : 1));
 }
 // Lo esperable según la fisiología (para avisar cuando un resultado con pocos datos sale al revés y probablemente sea casualidad).
 const EXPECT = { sleepH: 1, sleepScore: 1, shortSleep: -1, hrvDev: 1, lowHrv: -1, restBefore: 1, readiness: 1, lowReady: -1, bbWake: 1, rhrDev: -1, load3: -1, load3tl: -1, prevLoad: -1, prevMin: -1, prevAnTE: -1, musLegs: -1, musUpper: -1, musOver: -1, daysSince: 1 };

@@ -75,6 +75,7 @@ async function cloud() {
       if (!r.ok || j.error) throw Error(j.error || `Error ${r.status} del servidor.`); return j;
     },
     async garminActivities(aid, from) { return (await all((a, b) => sb.from('garmin_activities').select('date,data').eq('athlete_id', aid).gte('date', from).order('date').order('id').range(a, b))).map((r) => ({ ...r.data, date: r.date })); },
+    async garminMetrics(aid) { return all((a, b) => sb.from('garmin_metrics').select('date,kind,data').eq('athlete_id', aid).order('date', { ascending: false }).range(a, b)); },
     async garminActivity(aid, id) { return ok(await sb.from('garmin_activities').select('data').eq('athlete_id', aid).eq('id', id).maybeSingle())?.data ?? null; },
   };
 }
@@ -135,6 +136,7 @@ function demo() {
     async wellness() { return []; },
     async garminActivity() { return null; },
     async garminActivities() { return []; },
+    async garminMetrics() { return []; },
     async pending() { return []; },
     async saveQuestionnaire() {},
     async saveRoutine() {},
