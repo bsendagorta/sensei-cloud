@@ -52,16 +52,15 @@ export function learning({ acts, well, sessions }, D, now) {
   const base = macBase(acts, well), done = macSessions(sessions.filter((s) => s.status === 'completed'));
   const loads = MU ? MU.dailyLoads({ sessions: done, activities: base.sessions, sets: base.sets }) : null;
   const ctx = { activities: base.sessions, sessions: done, sets: base.sets, days: base.wellness.days, loads };
-  let items = [];
-  if (D.m) items = null; // oposición: lo calcula el motor completo (series de dominadas y banca, series de carrera)
-  else items = enduranceItems(acts, ctx, C, now);
+  const perf = enduranceItems(acts, ctx, C, now); // sesiones medidas de resistencia: también alimentan el gemelo digital
+  const items = D.m ? null : perf; // oposición: los factores los calcula el motor completo (dominadas, banca y series de carrera)
   const fs = items ? C.factors(items) : D.m.factors.all, R = items ? C.ridge(items) : D.m.ridge, n = items ? items.length : D.m.counts.runs + D.m.counts.strength;
   const joint = R?.active ? R.effects.filter((f) => Math.abs(f.delta) >= 0.25).slice(0, 8).map((f) => ({ ...f, conf: R.r2 >= 0.3 ? 'Patrón' : 'Indicio' })) : [];
   const seen = new Set(joint.map((f) => f.key));
   const list = [...joint, ...fs.filter((f) => !seen.has(f.key) && f.delta != null && Math.abs(f.delta) >= 1)]
     .map((f) => ({ ...f, odd: EXPECT[f.key] != null && Math.sign(f.delta) !== EXPECT[f.key] }))
     .sort((a, b) => (b.conf === 'Patrón') - (a.conf === 'Patrón') || Math.abs(b.delta) - Math.abs(a.delta));
-  return { n, list, ridge: R, learning: fs.filter((f) => f.delta == null).map((f) => f.label), risk: risk(acts, sessions, loads, now, MU) };
+  return { n, perf, list, ridge: R, learning: fs.filter((f) => f.delta == null).map((f) => f.label), risk: risk(acts, sessions, loads, now, MU) };
 }
 
 // ── Carga y riesgo de lesión ──

@@ -1,6 +1,7 @@
 import { connect } from './data.js';
 import { TEMPLATES, SESSION_TYPES, nota, fmtValue, parseValue, days, addDays, monday, todayISO, level, gapText, summary, validateSession, lowerIsBetter, backtest, readiness, weekly, GOALS, goalOf, endurance, hms, paceTxt, SPORT, runChecks } from './core.js';
 import { conoceReady, conoceModel, learning } from './engine.js';
+import { twin, extraFactors, kindOf } from './twin.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -203,6 +204,11 @@ async function athleteData(a) {
   if (G.kind === 'endurance') D.end = endurance(a.goal, acts, now, a.exam_date);
   else if (conoceReady(tests)) D.m = conoceModel(a, D, now);
   try { D.learn = learning(D, D, now); } catch (e) { console.warn('Aprendizaje:', e); D.learn = null; }
+  try {
+    const routine = (a.routine ?? []).flatMap((r) => (r.days ?? []).map((day) => ({ day: day - 1, minutes: r.start && r.end ? Math.max(15, (Number(r.end.slice(0, 2)) * 60 + Number(r.end.slice(3, 5))) - (Number(r.start.slice(0, 2)) * 60 + Number(r.start.slice(3, 5)))) : 60 })));
+    D.twin = twin(D, D.learn?.perf ?? [], now, { until: a.exam_date ?? D.m?.exam ?? null, female: a.sex === 'mujer', routine });
+    if (D.learn) { const seen = new Set(D.learn.list.map((f) => f.key)); D.learn.list.push(...extraFactors(D.twin.extraItems).filter((f) => !seen.has(f.key) && f.delta != null && Math.abs(f.delta) >= 1)); }
+  } catch (e) { console.warn('Gemelo:', e); D.twin = null; }
   return D;
 }
 function muscleState(sessions, acts, now) {
@@ -277,7 +283,7 @@ async function viewAthlete() {
   if (S.sub === 'ctl') return head + (await controlsFor(a));
   if (S.sub === 'tests' && coach) return head + (await testsFor(a));
   const D = await athleteData(a);
-  if (S.sub === 'prev') return head + (D.end ? enduranceView(a, D, coach) : D.m ? conoceView(a, D, coach) : previsionFor(a, D)) + learnView(D, coach);
+  if (S.sub === 'prev') return head + (D.end ? enduranceView(a, D, coach) : D.m ? conoceView(a, D, coach) : previsionFor(a, D)) + twinView(a, D, coach) + learnView(D, coach);
   const left = a.exam_date ? days(now, a.exam_date) : null, h = headline(D);
   const next = D.sessions.filter((s) => s.status === 'planned' && s.date >= now).slice(0, 3);
   const ms = muscleState(D.sessions, D.acts, now);
@@ -311,6 +317,14 @@ function planContext(a, D) {
   if (D.learn) {
     const L = D.learn, k = L.risk;
     c.aprendido_de_este_deportista = { sesiones_medidas: L.n, factores: L.list.filter((f) => !f.odd).slice(0, 8).map((f) => `${f.label}: ${factorLine(f)} [${f.conf}]`) };
+    if (D.twin?.hasData) { const T = D.twin, P = T.phys;
+      c.gemelo_digital = { forma_hoy: T.today ? { fitness: Math.round(T.today.fit), fatiga: Math.round(T.today.fat), forma: Math.round(T.today.form), estado: formState(T.today)?.[0] ?? null } : null,
+        modelo: T.banister.validated ? `ajustado: fitness ${T.banister.t1} d, fatiga ${T.banister.t2} d` : 'estándar 42/7 (sin validar para este deportista)',
+        efecto_neto_positivo_tras_dias: T.cross ? Math.round(T.cross) : null,
+        respuesta_por_tipo: T.responses.map((r) => ({ tipo: r.kind, vfc_dia_siguiente_pct: valid(r.hrv) ? Math.round(r.hrv * 100) : null, pulso_reposo_ppm: valid(r.rhr) ? Math.round(r.rhr * 10) / 10 : null, dias_en_recuperar_vfc: r.back, n: r.n })),
+        vfc_7d_vs_base: valid(P.hrv7) && valid(P.hrv60) ? Math.round((P.hrv7 / P.hrv60 - 1) * 100) : null, pulso_reposo_7d: valid(P.rhr7) ? Math.round(P.rhr7) : null,
+        ritmo_umbral_min_km: T.paces.run?.threshold ? paceKm(T.paces.run.threshold) : null, bici_40km_kmh: T.paces.bike ? Math.round(T.paces.bike.kmh * 10) / 10 : null, natacion_100m: T.paces.swim ? hms(T.paces.swim.per100) : null };
+    }
     c.carga_y_riesgo = { relacion_7_28: k.ratio != null ? Math.round(k.ratio * 100) / 100 : null, zona: k.zone, cambio_semana_pct: k.ramp != null ? Math.round(k.ramp * 100) : null, musculos_en_sobrecarga: k.over, molestias_recientes: k.recentPain, molestias_vs_carga: k.painInfo };
   }
   return c;
@@ -380,6 +394,69 @@ function conoceView(a, D, coach = true) {
   </section>` : ''}`;
 }
 
+
+
+// ── Gemelo digital: forma, cómo le afecta cada sesión, fisiología y ritmos ──
+const pct = (x, d = 0) => `${x > 0 ? '+' : ''}${(x * 100).toLocaleString('es-ES', { maximumFractionDigits: d })} %`;
+const paceKm = (secsPerKm) => (valid(secsPerKm) ? `${Math.floor(secsPerKm / 60)}:${String(Math.round(secsPerKm % 60)).padStart(2, '0')} /km` : '—');
+const valid = (x) => typeof x === 'number' && Number.isFinite(x);
+function formState(f) { if (!f || !(f.fit > 0)) return null; const r = f.form / f.fit;
+  return r > 0.1 ? ['fresco', 'ok', 'Fresco: buen momento para rendir o para un control'] : r > -0.1 ? ['equilibrio', 'ok', 'En equilibrio: entrena con normalidad'] : r > -0.3 ? ['cargando', 'warn', 'Cargando: estás asimilando trabajo, es lo normal en semanas de carga'] : ['sobrecarga', 'no', 'Mucha fatiga acumulada: el rendimiento baja y sube el riesgo; conviene descargar']; }
+function formChart(T, event) {
+  const xs = T.series; if (xs.length < 3) return '';
+  const W = 640, H = 190, P = 26, max = Math.max(1, ...xs.map((x) => Math.max(x.fit, x.fat))), minF = Math.min(0, ...xs.map((x) => x.form)), maxF = Math.max(1, ...xs.map((x) => x.form));
+  const X = (i) => P + (i / (xs.length - 1)) * (W - 2 * P), Y = (v) => 12 + (1 - v / max) * (H - 70), Yf = (v) => H - 14 - ((v - minF) / (maxF - minF || 1)) * 40;
+  const line = (key, Yfn, part) => xs.map((x, i) => ({ x, i })).filter(({ x }) => (part === 'past' ? !x.future : x.future || x.date === xs.find((y) => y.future)?.date)).map(({ x, i }, j) => `${j ? 'L' : 'M'}${X(i).toFixed(1)},${Yfn(x[key]).toFixed(1)}`).join('');
+  const it = xs.findIndex((x) => x.future) - 1, ie = event ? xs.findIndex((x) => x.date === event) : -1;
+  return `<svg class="tw" viewBox="0 0 ${W} ${H}" role="img" aria-label="Fitness, fatiga y forma">
+    ${['past', 'fut'].map((p) => `<path class="tw-fit ${p}" d="${line('fit', Y, p)}"/><path class="tw-fat ${p}" d="${line('fat', Y, p)}"/>`).join('')}
+    <line class="tw-zero" x1="${P}" x2="${W - P}" y1="${Yf(0)}" y2="${Yf(0)}"/>
+    ${xs.map((x, i) => `<rect class="tw-form ${x.form >= 0 ? 'pos' : 'neg'} ${x.future ? 'fut' : ''}" x="${(X(i) - 3.5).toFixed(1)}" width="7" y="${Math.min(Yf(0), Yf(x.form)).toFixed(1)}" height="${Math.max(1, Math.abs(Yf(x.form) - Yf(0))).toFixed(1)}"/>`).join('')}
+    ${T.planned.map((p) => { const i = xs.findIndex((x) => x.date === p.date); return i >= 0 ? `<circle class="tw-plan" cx="${X(i)}" cy="${H - 6}" r="3"><title>${esc(p.name)}</title></circle>` : ''; }).join('')}
+    ${it >= 0 ? `<line class="tw-today" x1="${X(it)}" x2="${X(it)}" y1="8" y2="${H - 8}"/><text class="tw-l" x="${X(it) + 4}" y="14">hoy</text>` : ''}
+    ${ie >= 0 ? `<line class="tw-ev" x1="${X(ie)}" x2="${X(ie)}" y1="8" y2="${H - 8}"/><text class="tw-l" x="${X(ie) - 4}" y="14" text-anchor="end">prueba</text>` : ''}
+  </svg><p class="tw-key"><span class="k-fit"></span>Fitness (lo que has construido) <span class="k-fat"></span>Fatiga (lo que aún pesa) <span class="k-form"></span>Forma = fitness − fatiga. Discontinuo: con lo ya planificado.</p>`;
+}
+function twinView(a, D, coach) {
+  const T = D.twin; if (!T) return '';
+  if (!T.hasData) return `<section class="block"><h2 class="sec">Gemelo digital</h2><p class="muted">Aún no hay actividades del reloj. En cuanto ${esc(a.name)} conecte Garmin en su Perfil (Conexiones), Sensei importa todo su historial y empieza a modelar cómo le afecta cada entrenamiento.</p></section>`;
+  const B = T.banister, st = formState(T.today), ev = a.exam_date ?? D.m?.exam ?? D.end?.event ?? null, P = T.phys, R = T.paces;
+  const evIn = ev && T.series.some((x) => x.date === ev), evRow = evIn ? T.series.find((x) => x.date === ev) : null;
+  const pred = B.validated && valid(T.perfNow) ? (d) => { const p = T.perfAt(d); return valid(p) ? p / T.perfNow - 1 : null; } : null;
+  const peak = T.peak, perm = (b) => (b ? `${(b * 30 > 0 ? '+' : '')}${(b * 30).toLocaleString('es-ES', { maximumFractionDigits: 1 })}` : '—');
+  const effT = P.eff.trend, effTxt = effT && Math.abs(effT.t) >= 2 ? `${pct((effT.b * 30) / effT.my, 1)} al mes (${P.eff.n} carreras, tendencia clara)` : P.eff.n >= 6 ? `sin cambio demostrado (${P.eff.n} carreras)` : `faltan carreras continuas con pulso (${P.eff.n} de 6)`;
+  const thr = R.run?.threshold, zones = thr ? [['Z1 suave', thr * 1.25, null], ['Z2 aeróbico', thr * 1.12, thr * 1.25], ['Z3 tempo', thr * 1.04, thr * 1.12], ['Z4 umbral', thr * 0.97, thr * 1.04], ['Z5 VO2', null, thr * 0.97]] : [];
+  const state = `<section class="block"><h2 class="sec">Gemelo digital: forma y fatiga</h2>
+    ${st ? `<div class="stats"><div><b class="mid ${st[1]}">${esc(cap(st[0]))}</b><span>${esc(st[2])}</span></div><div><b class="mid">${Math.round(T.today.fit)}</b><span>fitness</span></div><div><b class="mid">${Math.round(T.today.fat)}</b><span>fatiga</span></div><div><b class="mid">${T.today.form > 0 ? '+' : ''}${Math.round(T.today.form)}</b><span>forma hoy</span></div></div>` : ''}
+    ${formChart(T, evIn ? ev : null)}
+    ${evRow ? `<p class="concl-line"><span class="dot"></span>El día de la prueba (${dShort(ev)}), con lo que hay planificado ahora: forma ${evRow.form > 0 ? '+' : ''}${Math.round(evRow.form)} (${esc(formState({ fit: evRow.fit, form: evRow.form })?.[0] ?? '—')})${pred ? (valid(pred(ev)) ? `, y rendimiento previsto ${pct(pred(ev), 1)} respecto a hoy` : '; su rendimiento ese día no se predice porque esa combinación de fitness y fatiga queda fuera de lo que se le ha medido') : ''}.</p>` : ''}
+    ${peak ? `<p class="concl-line"><span class="dot good"></span>Mejor forma en las próximas 3 semanas: ${dLong(peak.date)} (${peak.form > 0 ? '+' : ''}${Math.round(peak.form)})${pred && valid(pred(peak.date)) ? `, ${pct(pred(peak.date), 1)} de rendimiento previsto` : ''}. Buen día para un control.</p>` : ''}
+    <p class="foot">${B.validated ? `Modelo ajustado a ${esc(a.name)}: el fitness tarda ${B.t1} días en irse y la fatiga ${B.t2}. Probado dejando cada sesión fuera: error medio ${n1(B.loo * 100)} % frente a ${n1(B.naive * 100)} % de suponer su rendimiento medio (${B.n} sesiones medidas).`
+      : `Con constantes estándar (fitness 42 días, fatiga 7): con ${B.n} sesiones medidas el ajuste personal todavía no acierta mejor que suponer su rendimiento medio${B.n < 8 ? ' (hacen falta al menos 8)' : ''}. La forma describe la carga; no se usa para prometer rendimiento.`}
+      Carga: la de Garmin${T.load.estimated ? `; ${T.load.estimated} actividades sin ella se estiman con su pulso (TRIMP calibrado a su escala)` : ''}.</p></section>`;
+  const phys = `<section class="block"><h2 class="sec">Fisiología y ritmos</h2>
+    <dl class="sb-more tw-dl">
+      ${valid(P.rhr7) ? `<div><dt>Pulso en reposo (7 días)</dt><dd>${Math.round(P.rhr7)} ppm${valid(P.rhr60) ? `, media de 60 días ${Math.round(P.rhr60)}` : ''}${P.rhrTrend && Math.abs(P.rhrTrend.t) >= 2 ? `; ${perm(P.rhrTrend.b)} ppm al mes` : ''}</dd></div>` : ''}
+      ${valid(P.hrv7) ? `<div><dt>VFC nocturna (7 días)</dt><dd>${Math.round(P.hrv7)} ms${valid(P.hrv60) ? ` frente a ${Math.round(P.hrv60)} de su base` : ''}${valid(P.hrvSd) && valid(P.hrv60) ? (Math.abs(P.hrv7 - P.hrv60) > P.hrvSd ? (P.hrv7 < P.hrv60 ? ', por debajo de su rango normal' : ', por encima de su rango normal') : ', dentro de su rango normal') : ''}</dd></div>` : ''}
+      ${valid(P.hrMax) ? `<div><dt>FC máxima observada</dt><dd>${Math.round(P.hrMax)} ppm (la 3.ª más alta registrada)</dd></div>` : ''}
+      <div><dt>Eficiencia aeróbica (velocidad por latido)</dt><dd>${esc(effTxt)}</dd></div>
+      ${R.run ? `<div><dt>Carrera, ritmos estimados</dt><dd>5 km ${hms(R.run.r5)} (${paceKm(R.run.r5 / 5)}), 10 km ${hms(R.run.r10)} (${paceKm(R.run.r10 / 10)})${R.run.r21 ? `, media ${hms(R.run.r21)}` : ''}</dd></div>
+        <div><dt>Umbral (ritmo de 1 hora)</dt><dd>${paceKm(thr)}${R.run.learned ? ', con su exponente de fatiga personal' : ', con exponente general'}</dd></div>
+        <div><dt>Zonas de ritmo</dt><dd>${zones.map(([n, lo, hi]) => `${n} ${lo && hi ? `${paceKm(lo)}–${paceKm(hi).replace(' /km', '')}` : lo ? `más lento de ${paceKm(lo)}` : `más rápido de ${paceKm(hi)}`}`).join('; ')}</dd></div>` : ''}
+      ${R.bike ? `<div><dt>Bici 40 km</dt><dd>${n1(R.bike.kmh)} km/h (${hms(R.bike.t40)})</dd></div>` : ''}
+      ${R.swim ? `<div><dt>Natación 1500 m</dt><dd>${hms(R.swim.per100)} /100 m${valid(R.swim.css) ? `, velocidad crítica ${hms(100 / R.swim.css)} /100 m` : ''}</dd></div>` : ''}
+      <div><dt>Luna hoy</dt><dd>${esc(T.moonToday.name)}, ${Math.round(T.moonToday.illum * 100)} % iluminada. Se mide si influye en su rendimiento; no se supone.</dd></div>
+    </dl><p class="foot">Ritmos: su mejor equivalente de las últimas 8 semanas con su curva distancia–tiempo. Son estimaciones de entreno, no marcas: un control real manda.</p></section>`;
+  if (!coach) return state + phys;
+  const resp = T.responses, rec = T.recent;
+  const effect = `<section class="block"><h2 class="sec">Cómo le afecta cada entrenamiento <span class="coach-only">solo entrenador</span></h2>
+    ${resp.length ? `<table class="bt st"><thead><tr><th>Tipo de sesión</th><th>VFC al día siguiente</th><th>Pulso en reposo</th><th>Vuelve a su VFC</th></tr></thead><tbody>${resp.map((r) => `<tr><td><b>${esc(cap(r.kind))}</b><small>${r.n} sesiones</small></td><td>${valid(r.hrv) ? pct(r.hrv) : '—'}</td><td>${valid(r.rhr) ? `${r.rhr > 0 ? '+' : ''}${n1(r.rhr)} ppm` : '—'}</td><td>${valid(r.back) ? `${n1(r.back, 0)} días` : '—'}</td></tr>`).join('')}</tbody></table>
+      <p class="foot">Medido en su cuerpo: cambio de la VFC nocturna y del pulso en reposo la mañana siguiente frente a su media de los 7 días anteriores (mediana de cada tipo, mínimo 3 sesiones).</p>`
+      : '<p class="muted">Aún no hay al menos 3 sesiones de un mismo tipo con VFC o pulso en reposo de la mañana siguiente.</p>'}
+    ${rec.length ? `<h3 class="sub">Últimos entrenamientos</h3><ul class="tw-rec">${rec.map((r) => `<li><span>${dShort(r.date)}</span><b>${esc(r.name)}</b><em>${r.load != null ? `carga ${Math.round(r.load)}` : 'sin carga'}${r.positiveFrom ? `, ${r.positiveFrom <= todayISO() ? 'ya suma' : `suma a partir del ${dShort(r.positiveFrom)}`}` : ''}</em></li>`).join('')}</ul>
+      <p class="foot">«Suma a partir de»: el día en que, según ${B.validated ? 'su modelo' : 'el modelo con valores estándar'}, el fitness que deja la sesión supera la fatiga que genera (${n1(T.cross ?? NaN, 0)} días después).</p>` : ''}</section>`;
+  return state + effect + phys;
+}
 
 // ── Aprendizaje individual: carga y riesgo (todos) y qué mejora o empeora el rendimiento (solo entrenador) ──
 const MUSCLE_ES = { cuadriceps: 'cuádriceps', isquios: 'isquios', gemelos: 'gemelos', gluteos: 'glúteos', dorsales: 'dorsales', pecho: 'pecho', biceps: 'bíceps', triceps: 'tríceps', hombros: 'hombros', core: 'core', antebrazos: 'antebrazos', lumbares: 'lumbares' };
