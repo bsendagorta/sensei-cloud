@@ -192,6 +192,9 @@ async function viewTeam() {
 // ── Ficha de un deportista: la misma para el entrenador y para el propio deportista ──
 const MU = () => globalThis.SenseiMuscles;
 const slopeTxt = (t, sl) => { if (!Number.isFinite(sl)) return null; const u = t.unit === 'min:s' ? 's' : t.unit === 'reps' ? 'rep' : t.unit; const v = Math.abs(sl) < 0.05 ? 0 : sl; return `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toLocaleString('es-ES', { maximumFractionDigits: t.unit === 'reps' || t.unit === 'cm' ? 1 : 2 })} ${u}/semana`; };
+const needTxt = (t, sl, days) => { const lower = t.unit === 's' || t.unit === 'min:s', u = t.unit === 'min:s' || t.unit === 's' ? 's' : t.unit === 'reps' ? 'rep' : t.unit, w = Math.max(1, days / 7);
+  const f = (v) => Math.abs(v).toLocaleString('es-ES', { maximumFractionDigits: u === 'rep' || u === 'cm' ? 0 : 1 });
+  return `${lower ? 'bajar' : 'subir'} ${f(sl * w)} ${u} en ${Math.round(w)} semanas (${f(sl)} ${u} por semana)`; };
 // Todos los datos de la ficha, en una sola carga. El motor «Sensei te conoce» necesita el historial completo.
 async function athleteData(a) {
   const now = todayISO(), G = goalOf(a);
@@ -342,7 +345,7 @@ function conoceView(a, D, coach = true) {
       <span class="sb-grade"><small>${n1(now10)} →</small><b>${n1(ex10)}</b></span></summary>
       <div class="sb-more">${chart(t)}
       ${kv([['Previsto al examen', `${esc(fmt(t.id, p?.value ?? e.value))} (${n1(ex10)})`], ['Rango probable', `${esc(fmt(t.id, e.lo + ((p?.value ?? e.value) - e.value)))} a ${esc(fmt(t.id, e.hi + ((p?.value ?? e.value) - e.value)))}`],
-        ['Tu ritmo de mejora', Number.isFinite(e.slope) ? esc(slopeTxt(testOf(t.id), e.slope)) + (e.firm ? '' : ' (indicio)') : 'sin medir'], p && Number.isFinite(p.need) && ex10 < 10 ? ['Para el 10 necesitas', esc(slopeTxt(testOf(t.id), p.need))] : null])}
+        ['Tu ritmo de mejora', Number.isFinite(e.slope) ? esc(slopeTxt(testOf(t.id), e.slope)) + (e.firm ? '' : ' (indicio)') : 'sin medir'], p && Number.isFinite(p.need) && ex10 < 10 ? ['Para el 10 necesitas', esc(needTxt(testOf(t.id), p.need, left))] : null])}
       <p class="sb-why">${ex10 >= 10 ? 'Llegas al 10 si mantienes lo que tienes.' : flat ? `Sin tendencia medida la previsión no supone mejoras: se queda en ${n1(now10)}. ${left > 21 ? 'Un control en las próximas 2–3 semanas permitirá medir tu tendencia.' : ''}` : p?.onTrack ? 'Vas al ritmo necesario para el 10.' : `Con tu ritmo actual te quedas en ${n1(ex10)}; para el 10 hace falta mejorar más rápido.`}</p></div></details>`;
   };
   // Escenarios: lo previsto, lo mínimo (sin mejoras) y lo que pasaría alcanzando el ritmo necesario en cada prueba.
