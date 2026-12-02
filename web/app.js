@@ -11,7 +11,7 @@ const dLong = (d) => new Date(d + 'T12:00:00').toLocaleDateString('es-ES', { wee
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const tone = (n) => (n == null ? 'none' : n >= 9.5 ? 'good' : n >= 8 ? 'ok' : n >= 6.5 ? 'watch' : 'bad');
 
-let db, me, athletes = [], S = { view: 'home', aid: null, sub: 'hoy', week: monday(todayISO()) };
+let db, me, athletes = [], S = { view: 'home', aid: null, sub: 'hoy', week: monday(todayISO()), day: todayISO(), cal: (() => { try { return localStorage.getItem('sensei-cal') || 'semana'; } catch { return 'semana'; } })() };
 const app = () => $('#app');
 
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), 2600); }
@@ -163,7 +163,11 @@ function bind() {
   app().querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => setMode(b.dataset.mode)));
   app().querySelectorAll('[data-open]').forEach((b) => (b.onclick = () => { S.view = 'athlete'; S.aid = b.dataset.open; S.sub = 'hoy'; render(); }));
   app().querySelectorAll('[data-sub]').forEach((b) => (b.onclick = () => { S.sub = b.dataset.sub; render(); }));
-  app().querySelectorAll('[data-week]').forEach((b) => (b.onclick = () => { S.week = addDays(S.week, Number(b.dataset.week) * 7); render(); }));
+  app().querySelectorAll('[data-calview]').forEach((b) => (b.onclick = () => { S.cal = b.dataset.calview; try { localStorage.setItem('sensei-cal', S.cal); } catch {} render(); }));
+  app().querySelectorAll('[data-calnav]').forEach((b) => (b.onclick = () => { const n = Number(b.dataset.calnav), ref = S.day ?? todayISO(), v = S.cal ?? 'semana';
+    S.day = n === 0 ? todayISO() : v === 'dia' ? addDays(ref, n) : v === 'semana' ? addDays(ref, 7 * n) : v === 'mes' ? addMonths(ref, n) : addMonths(ref, 12 * n); S.week = monday(S.day); render(); }));
+  app().querySelectorAll('[data-calday]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); S.day = b.dataset.calday; S.cal = 'dia'; render(); }));
+  app().querySelectorAll('[data-calmonth]').forEach((b) => (b.onclick = () => { S.day = b.dataset.calmonth; S.cal = 'mes'; render(); }));
   app().querySelectorAll('[data-act]').forEach((b) => (b.onclick = () => guard(() => ACTIONS[b.dataset.act](b.dataset))));
 }
 
@@ -559,18 +563,52 @@ async function viewCalendar() {
   const list = mode() === 'coach' ? athletes : athletes.filter((a) => a.user_id === me.id);
   return `<header class="top"><h1>Calendario</h1></header>` + (await calendarFor(list, true));
 }
+// Calendario con cuatro vistas: día, semana, mes y año. S.day es la fecha de referencia de la vista.
+const CAL_VIEWS = [['dia', 'Día'], ['semana', 'Semana'], ['mes', 'Mes'], ['anio', 'Año']];
+const monthStart = (d) => d.slice(0, 8) + '01';
+const addMonths = (d, n) => { const t = new Date(d.slice(0, 8) + '01T12:00:00Z'); t.setUTCMonth(t.getUTCMonth() + n); return t.toISOString().slice(0, 10); };
+const monthEnd = (d) => addDays(addMonths(d, 1), -1);
+const wdOf = (d) => ((new Date(d + 'T12:00:00Z').getUTCDay() + 6) % 7) + 1; // 1 = lunes
+const fmtDate = (d, o) => cap(new Date(d + 'T12:00:00').toLocaleDateString('es-ES', o).replace('.', ''));
 async function calendarFor(list, canEdit) {
-  const from = S.week, to = addDays(from, 6), now = todayISO();
-  const all = (await Promise.all(list.map(async (a) => (await db.sessions(a.id, from, to)).map((s) => ({ ...s, who: a })))) ).flat();
-  const many = list.length > 1;
-  const daysHtml = [...Array(7)].map((_, i) => {
-    const d = addDays(from, i), wd = i + 1, xs = all.filter((s) => s.date === d).sort((a, b) => (a.time ?? '').localeCompare(b.time ?? ''));
-    const fixed = list.flatMap((a) => (a.routine ?? []).filter((r) => (r.days ?? []).includes(wd)).map((r) => ({ ...r, who: a }))).sort((x, y) => (x.start ?? '').localeCompare(y.start ?? ''));
-    return `<div class="day${d === now ? ' today' : ''}"><div class="day-h"><b>${cap(new Date(d + 'T12:00:00').toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric' }).replace('.', ''))}</b>${canEdit ? `<button class="add" data-act="newSession" data-date="${d}" aria-label="Añadir sesión el ${dShort(d)}">${icon('plus')}</button>` : ''}</div>
-    ${fixed.map((r) => `<div class="sess fixed" title="Actividad fija de su semana deportiva">${many ? `<span class="who">${esc(r.who.name)}</span>` : ''}<b>${esc(r.name)}</b><small>${r.start ? esc(r.start) + (r.end ? '–' + esc(r.end) : '') + ', ' : ''}Fija, ${esc(INTENS[r.intensity] ?? '')}</small></div>`).join('')}
-    ${xs.map((s) => `<button class="sess ${s.status}" data-act="viewSession" data-id="${s.id}" data-aid="${s.who.id}">${many ? `<span class="who">${esc(s.who.name)}</span>` : ''}<b>${esc(s.name)}</b><small>${s.time ? esc(s.time) + ', ' : ''}${s.status === 'completed' ? 'Hecha' : 'Planificada'}${s.garmin_id ? ', Garmin' : ''}${s.status === 'planned' && s.garmin_push === 'sent' ? ', en el reloj' : s.status === 'planned' && s.garmin_push === 'pending' ? ', enviando a Garmin' : ''}${s.strava_id && s.who.user_id === me.id ? ', Strava' : ''}</small></button>`).join('') || '<p class="empty">—</p>'}</div>`;
-  }).join('');
-  return `<div class="weeknav"><button class="btn" data-week="-1">‹ Anterior</button><b>${dShort(from)} – ${dShort(to)}</b><button class="btn" data-week="1">Siguiente ›</button></div><section class="week">${daysHtml}</section>`;
+  const v = S.cal ?? 'semana', ref = S.day ?? S.week ?? todayISO(), now = todayISO(), many = list.length > 1;
+  const from = v === 'dia' ? ref : v === 'semana' ? monday(ref) : v === 'mes' ? monday(monthStart(ref)) : ref.slice(0, 4) + '-01-01';
+  const to = v === 'dia' ? ref : v === 'semana' ? addDays(from, 6) : v === 'mes' ? addDays(monday(monthEnd(ref)), 6) : ref.slice(0, 4) + '-12-31';
+  const all = (await Promise.all(list.map(async (a) => (await db.sessions(a.id, from, to)).map((s) => ({ ...s, who: a }))))).flat();
+  const on = (d) => all.filter((s) => s.date === d).sort((a, b) => (a.time ?? '').localeCompare(b.time ?? ''));
+  const fixedOn = (d) => list.flatMap((a) => (a.routine ?? []).filter((r) => (r.days ?? []).includes(wdOf(d))).map((r) => ({ ...r, who: a }))).sort((x, y) => (x.start ?? '').localeCompare(y.start ?? ''));
+  const sessBtn = (s) => `<button class="sess ${s.status}" data-act="viewSession" data-id="${s.id}" data-aid="${s.who.id}">${many ? `<span class="who">${esc(s.who.name)}</span>` : ''}<b>${esc(s.name)}</b><small>${s.time ? esc(s.time) + ', ' : ''}${s.status === 'completed' ? 'Hecha' : 'Planificada'}${s.garmin_id ? ', Garmin' : ''}${s.status === 'planned' && s.garmin_push === 'sent' ? ', en el reloj' : s.status === 'planned' && s.garmin_push === 'pending' ? ', enviando a Garmin' : ''}</small></button>`;
+  const fixedDiv = (r) => `<div class="sess fixed" title="Actividad fija de su semana deportiva">${many ? `<span class="who">${esc(r.who.name)}</span>` : ''}<b>${esc(r.name)}</b><small>${r.start ? esc(r.start) + (r.end ? '–' + esc(r.end) : '') + ', ' : ''}Fija, ${esc(INTENS[r.intensity] ?? '')}</small></div>`;
+  const addBtn = (d) => (canEdit ? `<button class="add" data-act="newSession" data-date="${d}" aria-label="Añadir sesión el ${dShort(d)}">${icon('plus')}</button>` : '');
+  const dayCard = (d, label) => `<div class="day${d === now ? ' today' : ''}"><div class="day-h"><b>${label}</b>${addBtn(d)}</div>${fixedOn(d).map(fixedDiv).join('')}${on(d).map(sessBtn).join('')}${!on(d).length && !fixedOn(d).length ? '<span class="muted small">—</span>' : ''}</div>`;
+  let title, body;
+  if (v === 'dia') {
+    title = fmtDate(ref, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    body = `<section class="week one">${dayCard(ref, fmtDate(ref, { weekday: 'long', day: 'numeric' }))}</section>`;
+  } else if (v === 'semana') {
+    title = `${dShort(from)} – ${dShort(to)}`;
+    body = `<section class="week">${[...Array(7)].map((_, i) => { const d = addDays(from, i); return dayCard(d, fmtDate(d, { weekday: 'short', day: 'numeric' })); }).join('')}</section>`;
+  } else if (v === 'mes') {
+    title = fmtDate(ref, { month: 'long', year: 'numeric' });
+    const n = days(from, to) + 1, m = ref.slice(0, 7);
+    body = `<section class="month"><div class="mh">${['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((x) => `<span>${x}</span>`).join('')}</div><div class="mg">${[...Array(n)].map((_, i) => {
+      const d = addDays(from, i), xs = on(d), fx = fixedOn(d), out = d.slice(0, 7) !== m;
+      return `<div class="mc${out ? ' out' : ''}${d === now ? ' today' : ''}"><button class="mc-d" data-calday="${d}" aria-label="Ver el ${dLong(d)}">${Number(d.slice(8))}</button>
+        ${xs.slice(0, 3).map((s) => `<button class="mchip ${s.status}" data-act="viewSession" data-id="${s.id}" data-aid="${s.who.id}" title="${esc(s.name)}">${many ? esc(s.who.name.split(' ')[0]) + ': ' : ''}${esc(s.name)}</button>`).join('')}
+        ${fx.length && xs.length < 3 ? `<span class="mchip fixed">${esc(fx[0].name)}${fx.length > 1 ? ` +${fx.length - 1}` : ''}</span>` : ''}${xs.length > 3 ? `<button class="mmore" data-calday="${d}">+${xs.length - 3} más</button>` : ''}</div>`; }).join('')}</div></section>`;
+  } else {
+    const y = ref.slice(0, 4); title = y;
+    const done = all.filter((s) => s.status === 'completed').length, plan = all.filter((s) => s.status === 'planned').length;
+    body = `<p class="muted pad">${done} sesiones hechas y ${plan} planificadas en ${y}.</p><section class="year">${[...Array(12)].map((_, k) => {
+      const ms = `${y}-${String(k + 1).padStart(2, '0')}-01`, me_ = monthEnd(ms), lead = wdOf(ms) - 1, nd = days(ms, me_) + 1;
+      const cnt = all.filter((s) => s.date.slice(0, 7) === ms.slice(0, 7));
+      return `<div class="ym"><button class="ym-h" data-calmonth="${ms}"><b>${fmtDate(ms, { month: 'long' })}</b><small>${cnt.filter((s) => s.status === 'completed').length} hechas${cnt.some((s) => s.status === 'planned') ? `, ${cnt.filter((s) => s.status === 'planned').length} plan.` : ''}</small></button>
+        <div class="yg">${'<i></i>'.repeat(lead)}${[...Array(nd)].map((_, i) => { const d = addDays(ms, i), xs = on(d), c = xs.some((s) => s.status === 'completed') ? 'done' : xs.length ? 'plan' : fixedOn(d).length ? 'fix' : '';
+          return `<button class="yd ${c}${d === now ? ' today' : ''}" data-calday="${d}" title="${dShort(d)}${xs.length ? ': ' + esc(xs.map((s) => s.name).join(', ')) : ''}">${i + 1}</button>`; }).join('')}</div></div>`; }).join('')}</section>
+      <p class="tw-key pad"><span class="yk done"></span>Hecha <span class="yk plan"></span>Planificada <span class="yk fix"></span>Solo actividad fija</p>`;
+  }
+  return `<div class="calbar"><div class="seg tight cal-seg" role="tablist">${CAL_VIEWS.map(([k, l]) => `<button role="tab" data-calview="${k}" aria-selected="${v === k}">${l}</button>`).join('')}</div>
+    <div class="weeknav"><button class="btn" data-calnav="-1" aria-label="Anterior">‹</button><b>${esc(title)}</b><button class="btn" data-calnav="1" aria-label="Siguiente">›</button>${ref !== now ? '<button class="btn" data-calnav="0">Hoy</button>' : ''}</div></div>${body}`;
 }
 
 // ── Controles ──
