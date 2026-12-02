@@ -585,8 +585,8 @@ const ACTIONS = {
     });
   },
   async newSession({ date }) { const aid = mode() === 'athlete' ? selfId() : S.view === 'athlete' ? S.aid : athletes[0]?.id; if (!aid) throw Error('Primero añade un deportista.'); await sessionDialog({ date, status: 'planned', type: 'strength_training', blocks: [] }, aid); },
-  async viewSession({ id, aid }) { const all = await db.sessions(aid, '0000-01-01', '9999-12-31'); const s = all.find((x) => x.id === id); if (s) await sessionDetail(s, aid); },
-  async editSession({ id, aid }) { const all = await db.sessions(aid, '0000-01-01', '9999-12-31'); const s = all.find((x) => x.id === id); if (s) await sessionDialog(s, aid); },
+  async viewSession({ id, aid }) { const all = await db.sessions(aid, '1900-01-01', '2999-12-31'); const s = all.find((x) => x.id === id); if (s) await sessionDetail(s, aid); },
+  async editSession({ id, aid }) { const all = await db.sessions(aid, '1900-01-01', '2999-12-31'); const s = all.find((x) => x.id === id); if (s) await sessionDialog(s, aid); },
   async newControl({ aid }) {
     const tests = await db.tests(aid);
     dialog('Registrar control', `<label>Prueba<select id="c-test">${tests.map((t) => `<option value="${t.key}">${esc(t.name)} (${esc(t.unit)})</option>`).join('')}</select></label><div class="grid3"><label>Fecha<input type="date" id="c-date" value="${todayISO()}"></label><label class="span2">Marca<input id="c-val" inputmode="decimal" placeholder="24, 8,51, 5:34" required></label></div>
