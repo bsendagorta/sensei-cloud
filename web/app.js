@@ -253,7 +253,7 @@ async function viewAthlete() {
   ${ready(readiness(D.well, now))}
   ${concl || stale ? `<section class="card concl">${concl}${stale}<button class="link" data-sub="prev">Ver previsión completa</button></section>` : ''}
   <h2 class="sec">Lo siguiente</h2><section class="card">${next.length ? `<ul class="agenda">${next.map((s) => `<li data-act="editSession" data-id="${s.id}" data-aid="${a.id}"><time>${s.date === now ? 'Hoy' : s.date === addDays(now, 1) ? 'Mañana' : cap(dShort(s.date))}${s.time ? ' · ' + esc(s.time) : ''}</time><b>${esc(s.name)}</b></li>`).join('')}</ul>` : '<p class="muted">Nada planificado.</p>'}
-   ${coach ? `<div class="row act-row"><button class="btn claude" data-act="proposeWeek" data-aid="${a.id}">✦ Proponer semana con Claude</button></div>` : ''}
+   ${coach ? `<div class="row act-row"><button class="btn claude" data-act="proposeWeek" data-aid="${a.id}">Proponer planificación</button></div>` : ''}
    ${canEdit ? `<div class="row act-row"><button class="btn primary" data-act="newSession" data-date="${now}">${icon('plus')} Planificar sesión</button>${G.kind === 'tests' ? `<button class="btn" data-act="newControl" data-aid="${a.id}">Registrar control</button>` : ''}</div>` : ''}</section>
   <h2 class="sec">${own ? 'Tu cuerpo' : 'Su cuerpo'}</h2><section class="card">${ms ? MU().render(ms) : '<p class="muted">No se pudo cargar la silueta.</p>'}</section>
   ${weekBars(weekly(D.acts, now))}`;
@@ -288,6 +288,8 @@ function conoceView(a, D) {
     const st = Number.isFinite(e.slope) ? slopeTxt(testOf(t.id), e.slope) : null;
     return `<div class="card pv t-${tone(t.now)}"><div class="tc-top"><h3>${esc(t.name)}</h3><span class="pill">${n1(Math.min(10, t.now))}</span></div>
     <div class="pv-nums"><div><span>Hoy</span><b>${esc(fmt(t.id, e.value))}</b><small>entre ${esc(fmt(t.id, e.lo))} y ${esc(fmt(t.id, e.hi))}</small></div><div><span>Al examen</span><b>${t.exam != null ? n1(Math.min(10, t.exam)) : '—'}</b><small>${p?.onTrack === true ? 'al ritmo del 10' : p?.onTrack === false ? 'por debajo del ritmo' : 'sin tendencia firme'}</small></div></div>
+    <div class="micro">${p?.onTrack === true ? '<span class="up">▲ al ritmo del 10</span>' : p?.onTrack === false ? '<span class="down">▼ por debajo del ritmo</span>' : '<span class="flat">sin tendencia firme</span>'}<span>${e.n} evidencias</span>${e.lastControl ? `<span>control ${dShort(e.lastControl.date ?? e.lastControl)}</span>` : ''}</div>
+    <div><div class="bar"><i style="width:${Math.max(0, Math.min(100, (Math.min(10, t.now) - 5) / 5 * 100))}%"></i></div><div class="bar-lbl"><span>5</span><span>meta ${esc(fmt(t.id, t.max))}</span><span>10</span></div></div>
     <ul class="pv-why"><li><b>Evidencias:</b> ${e.n} (${esc(e.kinds.join(', ').toLowerCase())})${e.lastControl ? `; último control el ${dShort(e.lastControl.date ?? e.lastControl)}` : ''}.</li>
      <li><b>Tendencia:</b> ${st ? `${st}${e.firm ? '' : ' (solo de series: indicio)'}` : 'faltan evidencias en el tiempo'}.</li>
      ${p && Number.isFinite(p.need) && p.need ? `<li><b>Para el 10:</b> necesitas ${esc(slopeTxt(testOf(t.id), p.need))}.</li>` : ''}
@@ -578,22 +580,22 @@ const ACTIONS = {
     const a = athletes.find((x) => x.id === aid), today = todayISO(), nextMon = addDays(monday(today), 7);
     const d = dialog(`Planificación para ${a.name}`, `<div class="grid2"><label>Desde<input type="date" id="pw-start" value="${nextMon}" min="${today}"></label><label>Hasta<input type="date" id="pw-end" value="${addDays(nextMon, 6)}" min="${today}"></label></div>
       <p class="muted">Días de entreno: <b>${esc(daysTxt(a.training_days) ?? 'sin definir (ponlos en su ficha → Objetivo)')}</b>. Los demás se dejan de descanso. Máximo 4 semanas.</p>${a.routine?.length ? `<p class="muted">Actividades fijas: <b>${esc(routineTxt(a.routine))}</b>.</p>` : ''}
-      <p class="muted">Claude usa lo que el motor ha aprendido de ${esc(a.name)}, sus actividades de Garmin de las últimas 8 semanas, su recuperación y lo ya planificado. Los datos de Strava no se envían (su acuerdo no lo permite).</p><div id="pw-out"></div>`, async (dd) => {
+      <p class="muted">Sensei usa lo que ha aprendido de ${esc(a.name)}, sus actividades de Garmin de las últimas 8 semanas, su recuperación y lo ya planificado. Los datos de Strava no se envían (su acuerdo no lo permite).</p><div id="pw-out"></div>`, async (dd) => {
       const sel = [...dd.querySelectorAll('[data-pw]:checked')].map((x) => d.plan.sesiones[Number(x.dataset.pw)]);
       if (!d.plan) throw Error('Primero pide la propuesta.'); if (!sel.length) throw Error('Marca al menos una sesión.');
-      for (const s of sel) await db.saveSession(validateSession({ athlete_id: aid, date: s.date, time: /^\d{2}:\d{2}$/.test(s.time ?? '') ? s.time : null, status: 'planned', name: String(s.name).slice(0, 120), type: SESSION_TYPES[s.type] ? s.type : 'other', minutes: Number(s.minutes) || null, distance: Number(s.distance) || null, notes: s.why ? `Propuesta de Claude: ${s.why}` : 'Propuesta de Claude', blocks: (s.blocks ?? []).map((b) => ({ title: b.title ?? '', rounds: Math.min(50, Math.max(1, Number(b.rounds) || 1)), exercises: (b.exercises ?? []).map((x) => ({ name: x.name ?? '', dose: x.dose ?? '', rest: x.rest ?? '', result: '' })) })) }));
+      for (const s of sel) await db.saveSession(validateSession({ athlete_id: aid, date: s.date, time: /^\d{2}:\d{2}$/.test(s.time ?? '') ? s.time : null, status: 'planned', name: String(s.name).slice(0, 120), type: SESSION_TYPES[s.type] ? s.type : 'other', minutes: Number(s.minutes) || null, distance: Number(s.distance) || null, notes: s.why ? `Propuesta de Sensei: ${s.why}` : 'Propuesta de Sensei', blocks: (s.blocks ?? []).map((b) => ({ title: b.title ?? '', rounds: Math.min(50, Math.max(1, Number(b.rounds) || 1)), exercises: (b.exercises ?? []).map((x) => ({ name: x.name ?? '', dose: x.dose ?? '', rest: x.rest ?? '', result: '' })) })) }));
       toast(`${sel.length} sesiones añadidas al calendario`);
-    }, `<button type="button" class="btn claude" id="pw-go">✦ Pedir propuesta</button>`);
+    }, `<button type="button" class="btn claude" id="pw-go">Generar propuesta</button>`);
     d.querySelector('[type=submit]').textContent = 'Añadir al calendario';
     d.querySelector('#pw-go').onclick = () => guard(async () => {
-      const out = d.querySelector('#pw-out'); out.innerHTML = '<p class="muted">Claude está preparando la semana… (puede tardar medio minuto)</p>';
+      const out = d.querySelector('#pw-out'); out.innerHTML = '<p class="muted">Preparando la propuesta… (puede tardar medio minuto)</p>';
       const D = await athleteData(a);
       const start = d.querySelector('#pw-start').value, end = d.querySelector('#pw-end').value;
       if (!start || !end || end < start) throw Error('Elige una fecha de inicio y otra de fin posterior.');
       if (days(start, end) > 27) throw Error('Como máximo 4 semanas por propuesta.');
       const r = await db.plan(aid, { start, end, today, context: planContext(a, D) });
       d.plan = r.plan;
-      out.innerHTML = `<div class="pw"><p>${esc(r.plan.resumen ?? '')}</p>${r.plan.sesiones.length ? r.plan.sesiones.map((s, i) => `<label class="pw-s"><input type="checkbox" data-pw="${i}" checked><div><b>${cap(new Date(s.date + 'T12:00:00').toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric' }))} · ${esc(s.name)}</b><small>${s.minutes ? s.minutes + ' min · ' : ''}${esc(s.why ?? '')}</small>${(s.blocks ?? []).length ? `<details><summary>Bloques</summary>${s.blocks.map((b) => `<p><b>${esc(b.title ?? '')}</b>${b.rounds > 1 ? ` · ${b.rounds} rondas` : ''}: ${esc((b.exercises ?? []).map((x) => [x.name, x.dose, x.rest && 'desc. ' + x.rest].filter(Boolean).join(' ')).join(' · '))}</p>`).join('')}</details>` : ''}</div></label>`).join('') : '<p class="muted">Sin sesiones propuestas.</p>'}<p class="foot">Modelo: ${esc(r.model)}. Revisa antes de añadir: puedes editar cada sesión después en el calendario.</p></div>`;
+      out.innerHTML = `<div class="pw"><p>${esc(r.plan.resumen ?? '')}</p>${r.plan.sesiones.length ? r.plan.sesiones.map((s, i) => `<label class="pw-s"><input type="checkbox" data-pw="${i}" checked><div><b>${cap(new Date(s.date + 'T12:00:00').toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric' }))} · ${esc(s.name)}</b><small>${s.minutes ? s.minutes + ' min · ' : ''}${esc(s.why ?? '')}</small>${(s.blocks ?? []).length ? `<details><summary>Bloques</summary>${s.blocks.map((b) => `<p><b>${esc(b.title ?? '')}</b>${b.rounds > 1 ? ` · ${b.rounds} rondas` : ''}: ${esc((b.exercises ?? []).map((x) => [x.name, x.dose, x.rest && 'desc. ' + x.rest].filter(Boolean).join(' ')).join(' · '))}</p>`).join('')}</details>` : ''}</div></label>`).join('') : '<p class="muted">Sin sesiones propuestas.</p>'}<p class="foot">Propuesta generada con IA a partir de los datos de Sensei. Revisa antes de añadir: puedes editar cada sesión después en el calendario.</p></div>`;
     });
   },
   async signOut() { await db.signOut(); },

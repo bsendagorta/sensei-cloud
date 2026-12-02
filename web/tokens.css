@@ -1,0 +1,35 @@
+/* Sensei · tokens de diseño (ver DESIGN.md). Telemetría deportiva: fondo casi negro, superficies planas con borde fino,
+   un solo acento rojo señal y estados semánticos translúcidos. */
+:root {
+  /* Superficies */
+  --bg: #09090B;
+  --surface: #111114;
+  --surface-2: #17171B;
+  --surface-3: #1D1D22;
+  --line: #222228;
+  --line-strong: #2E2E36;
+  /* Texto */
+  --text: #F4F4F5;
+  --text-2: #A1A1AA;
+  --text-3: #71717A;
+  /* Acento */
+  --accent: #F43F5E;
+  --accent-press: #E11D48;
+  --accent-12: rgba(244, 63, 94, .12);
+  /* Estados (texto brillante sobre fondo translúcido al 12 %) */
+  --go: #34D399;     --go-12: rgba(52, 211, 153, .12);
+  --warn: #FBBF24;   --warn-12: rgba(251, 191, 36, .12);
+  --stop: #F87171;   --stop-12: rgba(248, 113, 113, .12);
+  --info: #60A5FA;   --info-12: rgba(96, 165, 250, .12);
+  /* Tipografía */
+  --font-display: 'Barlow Condensed', 'Plus Jakarta Sans', system-ui, sans-serif;
+  --font-body: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  /* Geometría */
+  --r-control: 6px;   /* botones, pestañas, badges */
+  --r-card: 10px;     /* tarjetas (máximo) */
+  --gap: 12px;
+  --pad: 16px;
+  --content-max: 1080px;
+  --sidebar-w: 216px;
+}
