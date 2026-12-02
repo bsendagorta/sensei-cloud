@@ -389,6 +389,7 @@ function factorLine(f) {
   if (f.perSd) return `Análisis conjunto de todas las variables: ${good ? 'sube' : 'baja'} tu rendimiento un ${pct} por cada variación típica${f.kind === 'flag' ? '' : ` (${f.perSd.toLocaleString('es-ES', { maximumFractionDigits: 1 })}${VAR_UNIT[f.key] ? ' ' + VAR_UNIT[f.key] : ''})`}.`;
   if (f.kind === 'flag') return `Con esto rindes un ${pct} ${good ? 'mejor' : 'peor'} (${f.yes} sesiones con, ${f.no} sin).`;
   const cut = Number.isFinite(f.cut) ? `${f.cut.toLocaleString('es-ES', { maximumFractionDigits: 1 })}${f.unit ? ' ' + f.unit : ''}` : 'tu mediana';
+  if (f.cut === 0) return `Cuando hubo algo (más de 0) rindes un ${pct} ${good ? 'mejor' : 'peor'} que cuando no (${f.n} sesiones).`;
   return `Por encima de ${cut} rindes un ${pct} ${good ? 'mejor' : 'peor'} que por debajo (${f.n} sesiones).`;
 }
 function learnView(D, coach) {
@@ -405,10 +406,11 @@ function learnView(D, coach) {
       : `<p class="foot">Al editar una sesión hecha puedes anotar molestias (0–10) y su zona. Con 2 o más, Sensei compara qué carga había antes de ellas y lo tiene en cuenta al planificar.${k.marked ? ` Llevas ${k.marked} sesiones con el dato anotado.` : ''}</p>`}
     <p class="foot">La relación 7/28 días es una referencia general de la literatura deportiva, no una regla: sirve para ver picos de carga, no para predecir una lesión concreta.</p></section>`;
   if (!coach) return riskHtml;
-  const shown = L.list.slice(0, 12);
+  const few = L.n < 10, shown = L.list.slice(0, few ? 6 : 12);
   const badge = (f) => f.kind === 'flag' || f.perSd ? (f.delta > 0 ? ['Te ayuda', 'ok'] : ['Te penaliza', 'no']) : (f.delta > 0 ? ['Más alto, mejor', 'ok'] : ['Más alto, peor', 'no']);
   return riskHtml + `<section class="block"><h2 class="sec">Qué mejora y qué empeora tu rendimiento <span class="coach-only">solo entrenador</span></h2>
     <p class="foot">Compara ${L.n} sesiones medidas de este deportista: rendimiento frente a su propio nivel previsto ese día (solo con datos anteriores), según sueño, VFC, pulso en reposo, disposición, carga de los días previos, descanso, doble sesión y partes del cuerpo trabajadas. «Indicio» con pocos datos puede ser casualidad; «Patrón» cuando se repite (15 sesiones o más con relación clara) o con el análisis conjunto, desde 20.</p>
+    ${few && shown.length ? `<p class="concl-line"><span class="dot warn"></span>Con ${L.n} sesiones estas diferencias son muy inestables (una sola sesión mueve mucho la mediana): sirven para saber qué vigilar, no para planificar todavía.</p>` : ''}
     ${shown.length ? `<ul class="fx">${shown.map((f) => { const [bt, bc] = badge(f); return `<li><span class="fx-b ${bc}">${bt}</span><div><b>${esc(f.label)}</b><p>${esc(factorLine(f))}</p><small class="${f.conf === 'Patrón' ? 'ok' : ''}">${esc(f.conf)}${f.odd ? ', va al revés de lo esperable: puede ser casualidad o algo propio de este deportista; confírmalo antes de decidir con ello' : ''}</small></div></li>`; }).join('')}</ul>`
       : `<p class="muted">${L.n ? `Con ${L.n} sesiones medidas, ningún factor mueve todavía su rendimiento de forma apreciable.` : 'Aún no hay sesiones medidas (series de calidad, carreras o controles con datos del reloj).'}</p>`}
     ${L.learning.length ? `<p class="foot">Aún aprendiendo (pocos datos): ${esc(L.learning.slice(0, 8).join(', ').toLowerCase())}.</p>` : ''}</section>`;
