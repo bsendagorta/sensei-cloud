@@ -27,6 +27,7 @@ Tu trabajo:
 Devuelve SOLO un JSON válido, sin texto fuera, con esta forma:
 {"prevision":{"resumen":"2-3 frases","confianza":"alta|media|baja","nota_o_tiempo_central":"texto corto, p. ej. 8,3 o 11:45:00","rango":"texto corto","pruebas":[{"prueba":"","hoy":"","al_objetivo":"","rango":"","por_que":"1 frase"}]},
  "evaluacion":{"cumplimiento_pct":0,"resumen":"2-3 frases","sesiones":[{"fecha":"AAAA-MM-DD","sesion":"","estado":"cumplida|parcial|no hecha","comentario":"1 frase"}],"beneficios":["..."],"alertas":["..."],"siguiente_paso":"1-2 frases"}}
+Sé breve: como mucho 6 pruebas, 20 sesiones (las más relevantes), 5 beneficios y 4 alertas; frases cortas. Usa comillas simples dentro de los textos, nunca comillas dobles.
 cumplimiento_pct: porcentaje de sesiones planificadas cumplidas (parcial cuenta la mitad); null si no había sesiones planificadas.`;
 
 Deno.serve(async (req) => {
@@ -41,12 +42,15 @@ Deno.serve(async (req) => {
     if (!a) return json({ error: 'No tienes acceso a este deportista.' }, 403);
     const ctx = JSON.stringify(body.context ?? {}); if (ctx.length > 180_000) return json({ error: 'Demasiados datos para analizar.' }, 413);
     const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-      body: JSON.stringify({ model: MODEL, max_tokens: 8000, system: SYSTEM, messages: [{ role: 'user', content: `Fecha de hoy: ${body.today}. Datos del deportista ${a.name}:\n${ctx}` }] }) });
+      body: JSON.stringify({ model: MODEL, max_tokens: 16000, system: SYSTEM, messages: [{ role: 'user', content: `Fecha de hoy: ${body.today}. Datos del deportista ${a.name}:\n${ctx}` }] }) });
     const out = await r.json();
     if (!r.ok) return json({ error: `Claude respondió ${r.status}: ${out?.error?.message ?? ''}` }, 502);
     const text = (out.content ?? []).filter((c: any) => c.type === 'text').map((c: any) => c.text).join('');
     const i = text.indexOf('{'), j = text.lastIndexOf('}');
-    let data; try { data = JSON.parse(text.slice(i, j + 1)); } catch { return json({ error: 'La respuesta de Claude no se pudo leer. Vuelve a intentarlo.' }, 502); }
+    let data; try { data = JSON.parse(text.slice(i, j + 1)); } catch {
+      // Segundo intento: quitar comas sobrantes y comillas tipográficas que a veces rompen el JSON
+      try { data = JSON.parse(text.slice(i, j + 1).replace(/,\s*([}\]])/g, '$1').replace(/[“”]/g, '\\"')); }
+      catch { return json({ error: `La respuesta de Claude no se pudo leer (${out.stop_reason === 'max_tokens' ? 'demasiado larga' : 'formato'}). Vuelve a intentarlo.` }, 502); } }
     const row = { athlete_id: a.id, data, model: MODEL };
     const { data: saved } = await admin.from('ai_reviews').insert(row).select('created_at').single();
     return json({ data, created_at: saved?.created_at ?? new Date().toISOString() });
