@@ -299,7 +299,7 @@ async function viewAthlete() {
   if (S.sub === 'ctl') return head + (await controlsFor(a));
   if (S.sub === 'tests' && coach) return head + (await testsFor(a));
   const D = await athleteData(a);
-  if (S.sub === 'prev') return head + (D.end ? enduranceView(a, D, coach) : D.m ? conoceView(a, D, coach) : previsionFor(a, D)) + twinView(a, D, coach) + learnView(D, coach);
+  if (S.sub === 'prev') return head + (D.end ? enduranceView(a, D, coach) : D.m ? conoceView(a, D, coach) : previsionFor(a, D)) + twinView(a, D, coach) + (coach ? seqView(D.twin) : '') + learnView(D, coach);
   const left = a.exam_date ? days(now, a.exam_date) : null, h = headline(D);
   const next = D.sessions.filter((s) => s.status === 'planned' && s.date >= now).slice(0, 3);
   const ms = muscleState(D.sessions, D.acts, now);
@@ -342,6 +342,7 @@ function planContext(a, D) {
         ritmo_umbral_min_km: T.paces.run?.threshold ? paceKm(T.paces.run.threshold) : null,
         garmin: D.gm ? { vo2max: D.gm.vo2?.value ?? null, umbral_lactico: D.gm.lt ? { ritmo: paceKm(D.gm.lt.pace), fc: D.gm.lt.hr } : null, prediccion_5k_10k: D.gm.race ? [hms(D.gm.race.r5), hms(D.gm.race.r10)] : null, estado: D.gm.status?.label ?? null, reparto_carga_mes: D.gm.balance?.text ?? null, ftp_w: D.gm.ftp?.watts ?? null } : null, bici_40km_kmh: T.paces.bike ? Math.round(T.paces.bike.kmh * 10) / 10 : null, natacion_100m: T.paces.swim ? hms(T.paces.swim.per100) : null };
     }
+    if (D.twin?.seq) c.combinaciones = { mejor: D.twin.seq.perf.filter((g) => g.delta > 0).slice(0, 5).map((g) => `${g.label}: +${Math.round(g.delta * 10) / 10} % (${g.n}, ${g.conf})`), peor: D.twin.seq.perf.filter((g) => g.delta < 0).slice(-5).map((g) => `${g.label}: ${Math.round(g.delta * 10) / 10} % (${g.n}, ${g.conf})`), recuperacion_vfc: D.twin.seq.recovery.map((r) => `${r.combo}: ${Math.round(r.hrv * 100)} % (${r.n})`) };
     c.carga_y_riesgo = { relacion_7_28: k.ratio != null ? Math.round(k.ratio * 100) / 100 : null, zona: k.zone, cambio_semana_pct: k.ramp != null ? Math.round(k.ramp * 100) : null, musculos_en_sobrecarga: k.over, molestias_recientes: k.recentPain, molestias_vs_carga: k.painInfo };
   }
   return c;
@@ -697,6 +698,20 @@ async function viewUser(aid) {
 
 
 
+
+// Combinaciones y orden de entrenamientos (qué escenario le sienta mejor)
+function seqView(T) {
+  const Q = T?.seq; if (!Q) return '';
+  const row = (g) => `<li><span class="fx-b ${g.delta >= 0 ? 'ok' : 'no'}">${g.delta >= 0 ? '+' : '−'}${n1(Math.abs(g.delta), 1)} %</span><div><b>${esc(g.label)}</b><p>${g.n} sesiones frente a ${g.nBase} de ${esc(g.target)} en total.</p><small class="${g.conf === 'Patrón' ? 'ok' : ''}">${esc(g.conf)}</small></div></li>`;
+  const best = Q.perf.filter((g) => g.delta > 0).slice(0, 6), worst = Q.perf.filter((g) => g.delta < 0).slice(-6).reverse();
+  return `<section class="block"><h2 class="sec">Combinaciones y orden de entrenamientos <span class="coach-only">solo entrenador</span></h2>
+   <p class="foot">Compara cada sesión medida según lo que hizo antes (el día anterior, dos días antes y antes ese mismo día) con todas sus sesiones del mismo tipo. Así se ve, por ejemplo, si rinde mejor corriendo tras nadar que al revés, o qué le hace una doble sesión. Mínimo 3 sesiones por escenario; «Patrón» desde 8.</p>
+   ${Q.perf.length ? `<h3 class="sub">Lo que mejor le sienta</h3>${best.length ? `<ul class="fx">${best.map(row).join('')}</ul>` : '<p class="muted">Ningún escenario mejora su rendimiento de forma medible todavía.</p>'}
+     <h3 class="sub">Lo que peor le sienta</h3>${worst.length ? `<ul class="fx">${worst.map(row).join('')}</ul>` : '<p class="muted">Ningún escenario lo empeora de forma medible todavía.</p>'}`
+     : '<p class="muted">Aún no hay escenarios distintos con al menos 3 sesiones medidas cada uno.</p>'}
+   ${Q.recovery.length ? `<h3 class="sub">Cómo se recupera según lo que hace en el día</h3><table class="bt st"><thead><tr><th>Día de entreno</th><th>VFC a la mañana siguiente</th><th>Días</th></tr></thead><tbody>${Q.recovery.map((r) => `<tr><td><b>${esc(cap(r.combo))}</b>${r.double ? '<small>doble sesión</small>' : ''}</td><td class="${r.hrv < -0.05 ? 'warn-t' : ''}">${pct(r.hrv)}</td><td>${r.n}</td></tr>`).join('')}</tbody></table><p class="foot">Frente a su VFC media de los 7 días anteriores. Una caída fuerte indica que esa combinación le cuesta más recuperar.</p>` : ''}</section>`;
+}
+
 // ── Deportista del estudio: solo lo que aprende el algoritmo (sin planificación, calendario ni controles) ──
 const medianOf = (xs) => { const v = xs.filter(Number.isFinite).sort((p, q) => p - q); return v.length ? (v.length % 2 ? v[v.length >> 1] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2) : null; };
 function lineSvg(series, { h = 150, cls = ['l1', 'l2', 'l3'], marks = [], zero = false, labels = [] } = {}) {
@@ -766,7 +781,7 @@ async function studyView(a) {
     <h3 class="sub">Por hora del día</h3>${barsSvg(hr, { fmt: (v) => `${v > 0 ? '+' : ''}${n1(v, 1)} %` })}
     <h3 class="sub">Por fase lunar</h3>${barsSvg(ph, { fmt: (v) => `${v > 0 ? '+' : ''}${n1(v, 1)} %` })}
     <p class="foot">La fase lunar se mide como cualquier otro factor: no hay evidencia general de que influya, así que solo contará si sale clara y repetida en sus datos. Hoy: ${esc(moon(now).name)}.</p></section>`;
-  return head + cover + forma + fc + train + fechas + twinView(a, D, true).replace(/<section class="block"><h2 class="sec">Gemelo digital: forma y fatiga[\s\S]*?<\/section>/, '') + learnView(D, true);
+  return head + cover + forma + seqView(T) + fc + train + fechas + twinView(a, D, true).replace(/<section class="block"><h2 class="sec">Gemelo digital: forma y fatiga[\s\S]*?<\/section>/, '') + learnView(D, true);
 }
 
 // ── Patrones comunes entre deportistas (solo entrenador): lo que se repite en varios y la ficha de aprendizaje de cada uno ──

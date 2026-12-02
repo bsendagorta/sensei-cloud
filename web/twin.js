@@ -187,7 +187,7 @@ export function twin({ acts, well, sessions }, perf, now, opts = {}) {
   const extra = perf.map((p) => { const x = S.get(addDays(p.date, -1)), m = moon(p.date), w = byId.get(String(p.id))?.weather;
     return { score: p.score, flags: { lunaLlena: m.full, lunaNueva: m.nueva, calor: valid(w?.temp) ? w.temp >= 24 : undefined }, vars: { forma: x ? x.fit - x.fat : null, luna: m.illum * 100, temp: valid(w?.temp) ? w.temp : null, humedad: valid(w?.humidity) ? w.humidity : null } }; });
   return { hasData, load: L, banister: B, today: today ? { fit: today.fit, fat: today.fat, form: today.fit - today.fat } : null, series, planned, peak,
-    perfNow: perfAt(now), perfAt, recent, cross: valid(cross) && cross > 0 ? cross : null, responses: responses(acts, well), phys: physiology(acts, well, now), paces: paces(acts, now, opts.gm), extraItems: extra, moonToday: moon(now) };
+    perfNow: perfAt(now), perfAt, recent, seq: sequences(acts, well, perf), cross: valid(cross) && cross > 0 ? cross : null, responses: responses(acts, well), phys: physiology(acts, well, now), paces: paces(acts, now, opts.gm), extraItems: extra, moonToday: moon(now) };
 }
 
 // Mismo análisis que Conoce (mediana por encima/debajo, o con/sin) para los factores extra.
@@ -244,3 +244,45 @@ export function formHistory(acts, well, female, t1 = 42, t2 = 7) {
   return { series, peaks, from, to };
 }
 const todayStr = () => new Date().toISOString().slice(0, 10);
+
+// ── Combinaciones y orden de entrenamientos: qué le sienta mejor ──
+// Para cada sesión medida (rendimiento frente a su nivel) se mira qué hizo antes: el día anterior, dos días antes y, si es
+// doble sesión, qué hizo antes ese mismo día. Para cada día entrenado se mira además cómo amaneció su VFC al día siguiente
+// según la combinación de ese día. Así se comparan escenarios: nadar el lunes y correr el martes frente a al revés, doble
+// sesión frente a sesión única, etc. Solo se dan como resultado los escenarios con datos suficientes.
+const KIND_SHORT = (a) => { const k = kindOf(a?.type); return k === 'carrera de calidad' ? 'series' : k; };
+export function sequences(acts, well, perf) {
+  const byDay = new Map(); for (const a of acts) { if (NOT_TRAINING.test(a.type ?? '') || !(a.minutes >= 10)) continue; (byDay.get(a.date) ?? byDay.set(a.date, []).get(a.date)).push(a); }
+  for (const xs of byDay.values()) xs.sort((x, y) => String(x.time ?? '').localeCompare(String(y.time ?? '')));
+  const kindsOn = (d) => [...new Set((byDay.get(d) ?? []).map(KIND_SHORT))];
+  const byId = new Map(acts.map((a) => [String(a.id), a]));
+  const groups = new Map(), add = (key, label, target, score) => { const g = groups.get(key) ?? { key, label, target, xs: [] }; g.xs.push(score); groups.set(key, g); };
+  for (const p of perf) {
+    const a = byId.get(String(p.id)); if (!a) continue;
+    const tgt = KIND_SHORT(a), d1 = kindsOn(addDays(p.date, -1)), d2 = kindsOn(addDays(p.date, -2));
+    const same = (byDay.get(p.date) ?? []).filter((x) => String(x.id) !== String(p.id) && String(x.time ?? '') < String(a.time ?? '~'));
+    const prev = d1.length ? d1 : ['descanso'];
+    for (const k of prev) add(`d1:${k}>${tgt}`, `${cap(k)} el día anterior → ${tgt}`, tgt, p.score);
+    add(`d1n:${d1.length > 1 ? 'doble' : d1.length ? 'una' : 'nada'}>${tgt}`, `${d1.length > 1 ? 'Doble sesión' : d1.length ? 'Una sesión' : 'Descanso'} el día anterior → ${tgt}`, tgt, p.score);
+    for (const k of d2.length ? d2 : ['descanso']) add(`d2:${k}>${tgt}`, `${cap(k)} dos días antes → ${tgt}`, tgt, p.score);
+    if (same.length) for (const x of same) add(`same:${KIND_SHORT(x)}>${tgt}`, `${cap(KIND_SHORT(x))} antes el mismo día → ${tgt}`, tgt, p.score);
+    else add(`single>${tgt}`, `Sesión única ese día → ${tgt}`, tgt, p.score);
+  }
+  // Base de comparación: todas las sesiones medidas del mismo tipo
+  const base = new Map(); for (const p of perf) { const t = KIND_SHORT(byId.get(String(p.id))); (base.get(t) ?? base.set(t, []).get(t)).push(p.score); }
+  const perfOut = [...groups.values()].filter((g) => g.xs.length >= 3).map((g) => { const b = median(base.get(g.target) ?? []), m = median(g.xs);
+    return { ...g, n: g.xs.length, delta: b ? (m / b - 1) * 100 : null, conf: g.xs.length >= 8 ? 'Patrón' : 'Indicio', nBase: (base.get(g.target) ?? []).length }; })
+    .filter((g) => g.delta != null && g.n < g.nBase).sort((x, y) => y.delta - x.delta);
+  // Recuperación: VFC de la mañana siguiente según la combinación del día
+  const W = new Map(well.map((w) => [w.date ?? (w.data ?? w).date, w.data ?? w]));
+  const rec = new Map();
+  for (const [d, xs] of byDay) {
+    const next = W.get(addDays(d, 1))?.hrvNight, b = mean([...Array(7)].map((_, i) => W.get(addDays(d, -1 - i))?.hrvNight));
+    if (!valid(next) || !valid(b) || b <= 0) continue;
+    const combo = xs.map(KIND_SHORT).join(' + '), key = xs.length > 1 ? combo : xs[0] ? KIND_SHORT(xs[0]) : null; if (!key) continue;
+    (rec.get(key) ?? rec.set(key, []).get(key)).push(next / b - 1);
+  }
+  const recOut = [...rec].filter(([, v]) => v.length >= 3).map(([k, v]) => ({ combo: k, n: v.length, hrv: median(v), double: k.includes(' + ') })).sort((x, y) => y.hrv - x.hrv);
+  return { perf: perfOut, recovery: recOut };
+}
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
