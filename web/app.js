@@ -281,7 +281,7 @@ async function viewAthlete() {
   const concl = D.end ? D.end.conclusions.slice(0, 3).map((c) => `<p><span class="dot ${c.level}"></span>${esc(c.text)}</p>`).join('')
     : prio ? `<p><span class="dot watch"></span><b>Prioridad:</b> ${esc(prio.name)} (${n1(Math.min(10, prio.now))}).</p>` : D.sm.weakest ? `<p><span class="dot watch"></span><b>Prioridad:</b> ${esc(D.sm.weakest.t.name)} (${n1(D.sm.weakest.l.nota)}).</p>` : '';
   const stale = G.kind === 'tests' && D.sm.stale.length ? `<p><span class="dot"></span><b>Toca medir:</b> ${esc(D.sm.stale.map((r) => r.t.name.toLowerCase()).join(', '))}.</p>` : '';
-  return head + glanceGrid(a, D, own, now)
+  return head + glanceGrid(a, D, own, now) + `
   ${(coach || !D.end) && (concl || stale) ? `<section class="card concl">${concl}${stale}<button class="link" data-sub="prev">Ver previsión completa</button></section>` : ''}
   <h2 class="sec">Lo siguiente</h2><section class="card">${next.length ? `<ul class="agenda">${next.map((s) => `<li data-act="viewSession" data-id="${s.id}" data-aid="${a.id}"><time>${s.date === now ? 'Hoy' : s.date === addDays(now, 1) ? 'Mañana' : cap(dShort(s.date))}${s.time ? ', ' + esc(s.time) : ''}</time><b>${esc(s.name)}</b></li>`).join('')}</ul>` : '<p class="muted">Nada planificado.</p>'}
    ${coach ? `<div class="row act-row"><button class="btn claude" data-act="proposeWeek" data-aid="${a.id}">Proponer planificación</button></div>` : ''}
