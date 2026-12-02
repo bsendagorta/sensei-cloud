@@ -252,7 +252,7 @@ function glanceGrid(a, D, own, now) {
   const r = readiness(D.well, now), d = r?.data ?? {}, w = weekly(D.acts, now), vs = paceVs(w), h = headline(D), left = a.exam_date ? days(now, a.exam_date) : null;
   const lastAct = D.acts.filter((x) => x.date <= now).sort((x, y) => (x.date + (x.time ?? '')).localeCompare(y.date + (y.time ?? ''))).at(-1);
   const out = [];
-  out.push(widget('heart', verdictColor(r?.verdict), 'Disposición', r ? `${ring((d.readiness ?? (r.verdict === 'go' ? 80 : r.verdict === 'warn' ? 55 : 30)) / 100, verdictColor(r.verdict), d.readiness ?? '—', d.readinessLevel ? '' : '')}<p class="wg-note">${esc(r.text)}</p>` : '<p class="wg-empty">Sin datos del reloj</p>'));
+  out.push(widget('heart', verdictColor(r?.verdict), 'Disposición', r ? `${ring(d.readiness != null ? d.readiness / 100 : 0, verdictColor(r.verdict), d.readiness ?? '—', d.readiness == null ? 'sin dato hoy' : '')}<p class="wg-note">${esc(r.text)}</p>` : '<p class="wg-empty">Sin datos del reloj</p>'));
   out.push(widget('moon', C_PURPLE, 'Sueño', d.sleepScore != null || r?.sleepH ? `${ring((d.sleepScore ?? 0) / 100, C_PURPLE, d.sleepScore ?? '—')}<p class="wg-big">${r?.sleepH ? n1(r.sleepH) + ' h' : '—'}</p>` : '<p class="wg-empty">Sin datos</p>'));
   out.push(widget('wave', C_GREEN, 'VFC', d.hrvNight != null ? `<p class="wg-num" style="color:${d.hrvWeek && d.hrvNight < d.hrvWeek * 0.9 ? C_AMBER : C_GREEN}">${d.hrvNight}<small>ms</small></p>${kv([['Media 7 días', d.hrvWeek ? d.hrvWeek + ' ms' : '—'], ['Pulso reposo', d.restingHeartRate ? d.restingHeartRate + ' ppm' : '—']])}` : '<p class="wg-empty">Sin datos</p>'));
   out.push(widget('bolt', C_BLUE, 'Body Battery', d.bodyBatteryWake != null ? `${ring(d.bodyBatteryWake / 100, C_BLUE, d.bodyBatteryWake, 'al despertar')}${kv([['Ahora', d.bodyBatteryLast ?? '—']])}` : '<p class="wg-empty">Sin datos</p>'));
@@ -367,7 +367,7 @@ function conoceView(a, D, coach = true) {
     ${left != null ? `<div class="board-side"><b class="mid">${left}</b><span>días</span></div>` : ''}
   </section>
   <section class="block"><div class="sb-head"><span>Prueba</span><span>Hoy</span><span>Al examen</span><span>Hoy → examen</span><span>Nota</span></div>${ts.map(row).join('')}
-   <p class="foot">La barra clara es lo previsto para el examen; la intensa, lo de hoy. Toca una prueba para ver su trayectoria.</p></section>
+   <p class="foot"><span class="only-wide">La barra clara es lo previsto para el examen; la intensa, lo de hoy. </span>Toca una prueba para ver su trayectoria.</p></section>
   ${gain && scen.prev != null ? `<section class="block"><h2 class="sec">Dónde está tu margen</h2><div class="stats"><div><b class="mid">${esc(gain.t.name)}</b><span>es la prueba con más puntos por ganar (${n1(gain.g)} hasta el 10)</span></div>${risk.length ? `<div><b class="mid no">${risk.length}</b><span>prueba${risk.length === 1 ? '' : 's'} por debajo del 6 al examen: ${esc(risk.join(', '))}</span></div>` : ''}</div></section>` : ''}
   ${coach && last ? `<section class="block"><h2 class="sec">¿Acierta con datos reales?</h2>
     <div class="proof"><div><span>Tu 1500 m del ${dShort(last.date)}</span><b class="mid">${hms(last.actual)}</b></div><div><span>Lo que predecían tus entrenos antes</span><b class="mid">${hms(last.pred)}</b></div><div><span>Error</span><b class="mid ${Math.abs(last.err) <= 0.03 ? 'ok' : 'no'}">${last.err > 0 ? '+' : ''}${n1(last.err * 100)} %</b></div></div>
@@ -398,7 +398,7 @@ function learnView(D, coach) {
   const riskHtml = `<section class="block"><h2 class="sec">Carga y riesgo de lesión</h2>
     <div class="stats"><div><b class="mid ${zc}">${k.ratio != null ? n1(k.ratio) : '—'}</b><span>carga de 7 días frente a tu media de 28: ${esc(zt)}</span></div>
     <div><b class="mid">${Math.round(k.acute)}</b><span>${k.unit === 'carga' ? 'carga Garmin' : 'minutos'} en 7 días (media semanal ${Math.round(k.chronic)})</span></div>
-    ${k.ramp != null ? `<div><b class="mid ${k.ramp > 0.3 ? 'no' : ''}">${k.ramp > 0 ? '+' : ''}${Math.round(k.ramp * 100)} %</b><span>frente a la semana anterior</span></div>` : ''}</div>
+    ${k.ramp != null ? `<div><b class="mid ${k.ramp > 0.3 ? 'no' : ''}">${k.ramp > 0 ? '+' : ''}${Math.round(k.ramp * 100)} %</b><span>frente a la semana anterior${k.prevAcute != null && k.chronic > 0 && k.prevAcute < k.chronic * 0.5 ? ` (que fue muy suave: ${Math.round(k.prevAcute)} frente a tu media de ${Math.round(k.chronic)})` : ''}</span></div>` : ''}</div>
     ${k.over.length ? `<p class="concl-line"><span class="dot warn"></span>Sobrecarga en ${esc(k.over.map((m) => MUSCLE_ES[m] ?? m).join(', '))}: conviene no repetir ese grupo fuerte en 48 h.</p>` : ''}
     ${k.recentPain.length ? `<p class="concl-line"><span class="dot no"></span>Molestias anotadas en las últimas 2 semanas: ${esc(k.recentPain.map((p) => `${dShort(p.date)} (${p.pain}/10${p.area ? ', ' + p.area : ''})`).join('; '))}.</p>` : ''}
     ${k.painInfo ? `<p class="concl-line"><span class="dot"></span>Antes de tus ${k.painInfo.n} molestias la carga 7/28 estaba en ${k.painInfo.acwrPain != null ? n1(k.painInfo.acwrPain) : '—'}, frente a ${k.painInfo.acwrFine != null ? n1(k.painInfo.acwrFine) : '—'} en ${k.painInfo.m} sesiones sin molestias${k.painInfo.areas.length ? ` (zonas: ${esc(k.painInfo.areas.join(', '))})` : ''}.</p>`

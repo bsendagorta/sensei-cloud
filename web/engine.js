@@ -89,5 +89,5 @@ function risk(acts, sessions, loads, now, MU) {
     const r = (xs) => median(xs.map((s) => acwrAt(acts, addDays(s.date, -1)).ratio).filter(Number.isFinite));
     painInfo = { n: pain.length, m: fine.length, acwrPain: r(pain), acwrFine: r(fine), areas: [...new Set(pain.map((s) => s.pain_area).filter(Boolean))] };
   }
-  return { ...a, zone, ramp, over, marked: marked.length, painN: pain.length, painInfo, recentPain: pain.filter((s) => days(s.date, now) <= 14).map((s) => ({ date: s.date, pain: s.pain, area: s.pain_area })) };
+  return { ...a, prevAcute: prev.acute, zone, ramp, over, marked: marked.length, painN: pain.length, painInfo, recentPain: pain.filter((s) => days(s.date, now) <= 14).map((s) => ({ date: s.date, pain: s.pain, area: s.pain_area })) };
 }
