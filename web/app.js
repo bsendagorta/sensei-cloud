@@ -736,7 +736,7 @@ function scenarioView(D) {
 // ── Previsión del objetivo para el estudio: tiempo previsto, cómo ha ido cambiando y en qué se apoya ──
 function studyForecast(a, D) {
   const E = D.end, now = D.now;
-  if (!E) return D.m ? conoceView(a, D, true) : '';
+  if (!E) return D.m ? conoceView(a, D, true) : `<section class="block"><h2 class="sec">Previsión del objetivo</h2><p class="muted">«${esc(a.exam_name || goalOf(a).name)}» se mide con pruebas y controles, no con tiempos de carrera: sin controles registrados no hay previsión. Si su objetivo es una carrera o un triatlón, cambia el tipo en su ficha (Objetivo) y la previsión saldrá de sus actividades.</p></section>`;
   const G = E.goal, multi = G.legs.length > 1;
   const adj = (sp, v) => (v == null ? null : !multi ? v : sp === 'swim' ? v * 1.05 : sp === 'bike' ? v * (G.bikeK ?? 1) : v * (G.offBike ?? 1));
   // Evolución: lo que se habría previsto cada semana con los datos que había entonces (sin mirar el futuro).
