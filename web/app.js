@@ -216,7 +216,7 @@ async function athleteData(a) {
   const now = todayISO(), G = goalOf(a);
   const [tests, controls, sessions, well, acts, gm] = await Promise.all([db.tests(a.id), db.controls(a.id), db.sessions(a.id, '2000-01-01', addDays(now, 60)), db.wellness(a.id, '2000-01-01'), db.garminActivities(a.id, '2000-01-01'), db.garminMetrics(a.id).catch(() => [])]);
   const D = { now, G, tests, controls, sessions, well, acts, sm: summary(tests, controls, now, a.exam_date) , gm: garminMetrics(gm ?? [])};
-  if (G.kind === 'endurance') D.end = endurance(a.goal, acts, now, a.exam_date);
+  if (G.kind === 'endurance') D.end = endurance(a.goal, acts, now, a.exam_date, D.gm?.lt?.pace ? [{ sport: 'run', date: D.gm.lt.date || now, d: 3600 / D.gm.lt.pace * 1000, t: 3600, src: 'umbral' }] : []);
   else if (conoceReady(tests)) D.m = conoceModel(a, D, now);
   try { D.learn = learning(D, D, now); } catch (e) { console.warn('Aprendizaje:', e); D.learn = null; }
   try {
@@ -732,6 +732,29 @@ function scenarioView(D) {
     <p class="foot">Con menos de 3 sesiones por escenario es solo una pista; desde 6, un patrón. Lo que salga como patrón se usa al proponer entrenamientos.</p></section>`;
 }
 
+
+// ── Previsión del objetivo para el estudio: tiempo previsto, cómo ha ido cambiando y en qué se apoya ──
+function studyForecast(a, D) {
+  const E = D.end, now = D.now;
+  if (!E) return D.m ? conoceView(a, D, true) : '';
+  const G = E.goal, multi = G.legs.length > 1;
+  const adj = (sp, v) => (v == null ? null : !multi ? v : sp === 'swim' ? v * 1.05 : sp === 'bike' ? v * (G.bikeK ?? 1) : v * (G.offBike ?? 1));
+  // Evolución: lo que se habría previsto cada semana con los datos que había entonces (sin mirar el futuro).
+  const weeks = [...new Set(E.legs.flatMap((l) => l.series.map((x) => x.date)))].sort();
+  const evo = weeks.map((d) => { const parts = E.legs.map((l) => adj(l.sport, l.series.find((x) => x.date === d)?.eq ?? null)); return parts.every((v) => v != null) ? { x: d, y: (parts.reduce((s2, v) => s2 + v, 0) + (multi ? G.trans ?? 0 : 0)) / 60 } : null; }).filter(Boolean);
+  const legRows = E.legs.map((l) => { const t = adj(l.sport, l.proj ?? l.now?.eq ?? null), cover = l.longest > 0 ? l.longest / l.D : 0;
+    return `<tr><td><b>${esc(SPORT[l.sport])} ${n1(l.D / 1000, l.D < 10000 ? 1 : 0)} km</b></td><td>${t != null ? hms(t) : '—'}</td><td>${t != null ? esc(paceTxt(l.sport, t, l.D)) : '—'}</td><td>${l.longest > 0 ? `${n1(l.longest / 1000, 1)} km (${Math.round(cover * 100)} %)` : '—'}</td><td>${cover >= 0.7 ? 'buena' : cover >= 0.35 ? 'media' : 'baja'}</td></tr>`; }).join('');
+  const lowCover = E.legs.some((l) => !(l.longest / l.D >= 0.35));
+  const tot = E.totalProj ?? E.total;
+  return `<section class="block"><h2 class="sec">Previsión del objetivo</h2>
+    <div class="stats"><div><b class="mid">${tot != null ? hms(tot) : '—'}</b><span>tiempo previsto en ${esc(a.exam_name || G.name)}${a.exam_date ? ` (${dShort(a.exam_date)})` : ''}</span></div>
+      ${E.total != null && E.totalProj != null && Math.abs(E.totalProj - E.total) > 30 ? `<div><b class="mid">${hms(E.total)}</b><span>si fuera hoy</span></div>` : ''}
+      <div><b class="mid">${E.checks.length ? `${n1(E.mae * 100)} %` : '—'}</b><span>error medio de sus previsiones pasadas (${E.checks.length})</span></div></div>
+    <table class="bt st"><thead><tr><th>Segmento</th><th>Tiempo</th><th>Ritmo</th><th>Lo más largo en 6 semanas</th><th>Fiabilidad</th></tr></thead><tbody>${legRows}${multi ? `<tr><td><b>Transiciones</b></td><td>${hms(G.trans ?? 0)}</td><td colspan="3"></td></tr>` : ''}</tbody></table>
+    <h3 class="sub">Cómo ha cambiado la previsión (horas)</h3>${lineSvg([evo], { cls: ['l1'], h: 130 })}
+    <p class="foot">Cada punto es la previsión que se habría hecho esa semana con los datos que había entonces; se recalcula con cada entreno nuevo. Solo se proyecta la mitad de una mejora medida, con tope del 3 % al mes.${lowCover ? ' En algún segmento sus entrenos son mucho más cortos que la prueba: la previsión estira esfuerzos cortos y es poco fiable hasta que haga tiradas más largas.' : ''}</p></section>`;
+}
+
 // ── Deportista del estudio: solo lo que aprende el algoritmo (sin planificación, calendario ni controles) ──
 const medianOf = (xs) => { const v = xs.filter(Number.isFinite).sort((p, q) => p - q); return v.length ? (v.length % 2 ? v[v.length >> 1] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2) : null; };
 function lineSvg(series, { h = 150, cls = ['l1', 'l2', 'l3'], marks = [], zero = false, labels = [] } = {}) {
@@ -801,7 +824,7 @@ async function studyView(a) {
     <h3 class="sub">Por hora del día</h3>${barsSvg(hr, { fmt: (v) => `${v > 0 ? '+' : ''}${n1(v, 1)} %` })}
     <h3 class="sub">Por fase lunar</h3>${barsSvg(ph, { fmt: (v) => `${v > 0 ? '+' : ''}${n1(v, 1)} %` })}
     <p class="foot">La fase lunar se mide como cualquier otro factor: no hay evidencia general de que influya, así que solo contará si sale clara y repetida en sus datos. Hoy: ${esc(moon(now).name)}.</p></section>`;
-  return head + cover + forma + seqView(T) + fc + train + fechas + twinView(a, D, true).replace(/<section class="block"><h2 class="sec">Gemelo digital: forma y fatiga[\s\S]*?<\/section>/, '') + learnView(D, true);
+  return head + cover + studyForecast(a, D) + forma + seqView(T) + fc + train + fechas + twinView(a, D, true).replace(/<section class="block"><h2 class="sec">Gemelo digital: forma y fatiga[\s\S]*?<\/section>/, '') + learnView(D, true);
 }
 
 // ── Patrones comunes entre deportistas (solo entrenador): lo que se repite en varios y la ficha de aprendizaje de cada uno ──

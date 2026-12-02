@@ -45,15 +45,18 @@ function enduranceItems(acts, ctx, C, now) {
   }
   // Más datos, antes: cada carrera continua al aire libre con pulso también es una medida, por su eficiencia aeróbica
   // (metros por minuto ÷ pulso medio) frente a su propia mediana de las 6 semanas anteriores. 1 = como siempre.
-  const eff = acts.filter((a) => /run/.test(a.type ?? '') && !/track|treadmill/.test(a.type ?? '') && Number.isFinite(a.hr) && a.hr > 90 && Number.isFinite(a.distance) && a.distance >= 3000
-    && Number.isFinite(a.minutes) && a.minutes >= 15 && !(a.laps ?? []).some((l) => /RECOVERY|REST/i.test(l.intensity ?? '')) && !bySession.has(String(a.id)))
-    .map((a) => ({ a, e: a.distance / a.minutes / a.hr }));
-  for (const { a, e } of eff) {
-    const prior = eff.filter((x) => x.a.date < a.date && x.a.date >= addDays(a.date, -42)).map((x) => x.e);
+  // Lo mismo en bici (salidas de 10 km o más) y en natación (400 m o más), cada deporte comparado consigo mismo.
+  const spOf = (a) => { const t = a.type ?? ''; return /run/.test(t) && !/track|treadmill/.test(t) ? 'run' : /cycl|bik|ride/.test(t) && !/indoor|virtual/.test(t) ? 'bike' : /swim/.test(t) ? 'swim' : null; };
+  const minD = { run: 3000, bike: 10000, swim: 400 };
+  const eff = acts.filter((a) => spOf(a) && Number.isFinite(a.hr) && a.hr > 80 && Number.isFinite(a.distance) && a.distance >= minD[spOf(a)]
+    && Number.isFinite(a.minutes) && a.minutes >= 10 && !(a.laps ?? []).some((l) => /RECOVERY|REST/i.test(l.intensity ?? '')) && !bySession.has(String(a.id)))
+    .map((a) => ({ a, sp: spOf(a), e: a.distance / a.minutes / a.hr }));
+  for (const { a, sp, e } of eff) {
+    const prior = eff.filter((x) => x.sp === sp && x.a.date < a.date && x.a.date >= addDays(a.date, -42)).map((x) => x.e);
     if (prior.length < 3) continue;
     const sc = e / median(prior); if (!(sc > 0.8 && sc < 1.2)) continue;
     const c = C.context(a.date, a.id, ctx);
-    out.push({ date: a.date, id: a.id, score: sc, flags: c.flags, vars: c.vars, src: 'eficiencia' });
+    out.push({ date: a.date, id: a.id, score: sc, flags: c.flags, vars: c.vars, src: 'eficiencia', sport: sp });
   }
   return out.sort((x, y) => (x.date < y.date ? -1 : 1));
 }

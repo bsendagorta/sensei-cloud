@@ -254,11 +254,11 @@ export function levelAt(effs, sport, D, k, date, win = 42, f = 1) {
   return best;
 }
 
-export function endurance(goal, acts, now, eventDate) {
+export function endurance(goal, acts, now, eventDate, anchors = []) {
   const G = GOALS[goal]; if (!G || G.kind !== 'endurance') return null;
   const effs = efforts(acts), weeksLeft = eventDate ? Math.max(0, days(now, eventDate) / 7) : 0;
   const legs = G.legs.map(([sport, D]) => {
-    const K = learnK(effs.filter((e) => e.src !== 'serie'), sport, now), RF = learnRepFactor(effs, sport, K.k, now), cur = levelAt(effs, sport, D, K.k, now, 42, RF.f);
+    const K = learnK(effs.filter((e) => e.src !== 'serie'), sport, now, 180, anchors), RF = learnRepFactor(effs, sport, K.k, now), cur = levelAt(effs, sport, D, K.k, now, 42, RF.f);
     // Serie semanal del nivel (16 semanas) para la tendencia y para comprobar el acierto.
     const series = [];
     for (let w = 15; w >= 0; w--) { const d = addDays(now, -7 * w), l = levelAt(effs, sport, D, K.k, d, 42, RF.f); if (l) series.push({ date: d, eq: l.eq }); }
