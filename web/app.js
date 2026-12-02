@@ -626,11 +626,15 @@ async function garminBox() {
   const self = athletes.find((a) => a.user_id === me.id), st = $('#garmin-st'), act = $('#garmin-act'); if (!self || !st) return;
   let g; try { g = await db.garmin('status', self.id); } catch (e) { st.textContent = e.message; return; }
   const when = g.last_sync ? new Date(g.last_sync).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : null;
-  st.textContent = !g.connected ? 'Sin conectar' : g.status === 'ok' ? `Conectado (${g.email}), última sincronización ${when}` : g.status === 'error' ? `Hay que volver a conectar: ${g.message}` : `${g.email ? g.email + ', ' : ''}${g.message ?? 'Conectando…'}`;
+  st.textContent = !g.connected ? 'Sin conectar' : g.status === 'ok' ? `Conectado (${g.email}), última sincronización ${when}${g.message && /historial/.test(g.message) ? '. ' + g.message.replace(/^Sincronizado:[^.]*\.\s*/, '') : ''}` : g.status === 'error' ? `Hay que volver a conectar: ${g.message}` : `${g.email ? g.email + ', ' : ''}${g.message ?? 'Conectando…'}`;
   const form = `<form class="g-form" id="g-form" autocomplete="on"><input type="email" name="username" id="g-email" placeholder="Email de Garmin Connect" autocomplete="username" required><input type="password" id="g-pass" placeholder="Contraseña de Garmin Connect" autocomplete="current-password" required>
-    <p class="foot">Se guardan cifrados y solo se usan una vez, para obtener el permiso de lectura de tus datos: después la contraseña se borra. Si tienes la verificación en dos pasos de Garmin activada, no funcionará. Es una conexión no oficial: Garmin podría cortarla.</p>
+    <p class="foot">Se guardan cifrados y solo se usan una vez, para obtener el permiso de lectura de tus datos: después la contraseña se borra. Si tienes la verificación en dos pasos, Garmin te enviará un código y lo escribirás aquí. Es una conexión no oficial: Garmin podría cortarla.</p>
     <button class="btn primary" type="submit">Conectar Garmin</button></form>`;
-  act.innerHTML = !g.connected || g.status === 'error' ? form : `<div class="row c-act"><button class="btn danger-t" id="g-off">Desconectar</button></div>`;
+  const mfa = `<form class="g-form" id="g-mfa"><input id="g-code" inputmode="numeric" autocomplete="one-time-code" placeholder="Código de Garmin" maxlength="8" required><button class="btn primary" type="submit">Enviar código</button></form>`;
+  act.innerHTML = !g.connected || g.status === 'error' ? form : `${g.status === 'mfa' ? mfa : ''}<div class="row c-act">${g.status === 'mfa_expired' ? '<button class="btn primary" id="g-retry">Reintentar</button>' : ''}<button class="btn danger-t" id="g-off">Desconectar</button></div>`;
+  $('#g-mfa')?.addEventListener('submit', (e) => { e.preventDefault(); guard(async () => { const r = await db.garmin('mfa', self.id, { code: $('#g-code').value }); toast(r.message); await garminBox(); }); });
+  $('#g-retry')?.addEventListener('click', () => guard(async () => { await db.garmin('retry', self.id); await garminBox(); }));
+  clearTimeout(garminBox.t); if (['pending', 'syncing'].includes(g.status)) garminBox.t = setTimeout(() => { if ($('#garmin-st')) garminBox(); }, 10000); // al esperar el código no se refresca, para no borrar lo que escribes
   $('#g-form')?.addEventListener('submit', (e) => { e.preventDefault(); guard(async () => { const r = await db.garmin('save', self.id, { email: $('#g-email').value.trim(), password: $('#g-pass').value }); toast(r.message ?? 'Guardado'); await garminBox(); }); });
   $('#g-off')?.addEventListener('click', () => guard(async () => {
     if (!(await ask('Desconectar Garmin', 'Sensei dejará de recibir tus datos de Garmin.', { ok: 'Desconectar', danger: true }))) return;

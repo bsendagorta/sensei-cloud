@@ -164,7 +164,7 @@ def wellness_row(d: str, obj: dict[str, Any], today: str) -> dict[str, Any]:
     return row
 
 
-def login(g: dict[str, Any]):
+def login(g: dict[str, Any], aid: str):
     from garminconnect import Garmin
     # garminconnect 0.3: los tokens son un JSON propio (api.client.dumps()) y se pasan a login() como texto.
     if g.get("tokens"):
@@ -177,21 +177,51 @@ def login(g: dict[str, Any]):
     if not g.get("cred"):
         raise RuntimeError("credentials missing: 401")
     cred = decrypt(g["cred"])
-    api = Garmin(cred["email"], cred["password"])
-    api.login()
+    api = Garmin(cred["email"], cred["password"], return_on_mfa=True)
+    status, state = api.login()
+    if status == "needs_mfa":  # verificación en dos pasos: Garmin envía un código y el deportista lo escribe en la app
+        code = wait_mfa(aid, g)
+        api = Garmin()
+        api.resume_login(state, code)
     return api, encrypt({"client": api.client.dumps()})
+
+
+MFA_WAIT = 600  # segundos que se espera el código
+
+
+def wait_mfa(aid: str, g: dict[str, Any]) -> str:
+    set_garmin(aid, {**g, "status": "mfa", "mfa_code": None, "hold": False,
+                     "message": "Garmin te ha enviado un código de verificación (email o SMS). Escríbelo aquí en los próximos 10 minutos."})
+    end = time.time() + MFA_WAIT
+    while time.time() < end:
+        time.sleep(5)
+        cur = (rest("GET", f"integrations?athlete_id=eq.{aid}&select=garmin") or [{}])[0].get("garmin") or {}
+        if cur.get("mfa_code"):
+            code = str(decrypt(cur["mfa_code"]))
+            set_garmin(aid, {**{k: v for k, v in cur.items() if k != "mfa_code"}, "status": "syncing", "message": "Código recibido. Conectando…"})
+            return code
+    raise RuntimeError("MFA_TIMEOUT")
 
 
 def sync_one(aid: str, g: dict[str, Any]) -> None:
     try:
-        api, new_tokens = login(g)
+        api, new_tokens = login(g, aid)
     except Exception as e:  # noqa: BLE001
         t = str(e)
-        msg = ("Garmin pide un código de verificación (verificación en dos pasos). Desactívala en Garmin Connect y vuelve a conectar."
-               if "MFA" in t or "mfa" in t else "Garmin rechazó el email o la contraseña. Vuelve a conectar." if "401" in t or "403" in t or "credentials" in t.lower()
+        cur = (rest("GET", f"integrations?athlete_id=eq.{aid}&select=garmin") or [{}])[0].get("garmin") or g
+        if "MFA_TIMEOUT" in t:
+            set_garmin(aid, {**cur, "status": "mfa_expired", "hold": True, "mfa_code": None,
+                             "message": "No llegó el código a tiempo. Pulsa «Reintentar» y escribe el código nuevo que te envíe Garmin."})
+            log(stage="login", ok=False, retry=False, error="MFA_TIMEOUT")
+            return
+        msg = ("El código de verificación no era válido. Pulsa «Reintentar»." if "MFA" in t or "mfa" in t
+               else "Garmin rechazó el email o la contraseña. Vuelve a conectar." if "401" in t or "403" in t or "credentials" in t.lower()
                else "Garmin no dejó iniciar sesión ahora mismo; se reintentará en la próxima hora.")
-        hard = "Vuelve a conectar" in msg or "Desactívala" in msg
-        set_garmin(aid, {**g, "status": "error" if hard else g.get("status", "pending"), "message": msg, **({"cred": None} if hard else {})})
+        if msg.startswith("El código"):
+            set_garmin(aid, {**cur, "status": "mfa_expired", "hold": True, "mfa_code": None, "message": msg})
+        else:
+            hard = "Vuelve a conectar" in msg
+            set_garmin(aid, {**cur, "status": "error" if hard else cur.get("status", "pending"), "message": msg, **({"cred": None} if hard else {})})
         detail = re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+", "<email>", f"{type(e).__name__}: {t}")[:300]
         log(stage="login", ok=False, retry=not hard, error=detail)
         return
@@ -326,7 +356,7 @@ def main() -> None:
     log(stage="start", deportistas=len(todo))
     for it in todo:
         g = it["garmin"] or {}
-        if not (g.get("tokens") or g.get("cred")):
+        if not (g.get("tokens") or g.get("cred")) or g.get("hold"):
             continue
         try:
             sync_one(it["athlete_id"], g)

@@ -73,6 +73,18 @@ Deno.serve(async (req) => {
       await admin.from('integrations').upsert({ athlete_id: aid, garmin, updated_at: new Date().toISOString() });
       return json({ ok: true, status: garmin.status, message: garmin.message });
     }
+    if (action === 'mfa') { // código de verificación en dos pasos que Garmin acaba de enviar
+      const code = String(body.code ?? '').replace(/\s/g, '');
+      if (!/^\d{4,8}$/.test(code)) return json({ error: 'Escribe el código de Garmin (solo números).' }, 400);
+      if (cur?.garmin?.status !== 'mfa') return json({ error: 'Ahora mismo Garmin no está esperando un código.' }, 400);
+      await admin.from('integrations').update({ garmin: { ...cur.garmin, mfa_code: await encrypt(code), message: 'Código enviado. Conectando…' }, updated_at: new Date().toISOString() }).eq('athlete_id', aid);
+      return json({ ok: true, message: 'Código enviado. Conectando…' });
+    }
+    if (action === 'retry') {
+      if (!cur?.garmin) return json({ error: 'Garmin no está conectado.' }, 400);
+      await admin.from('integrations').update({ garmin: { ...cur.garmin, hold: false, status: 'pending', mfa_code: null, message: 'Se reintentará en la próxima sincronización: Garmin te enviará un código y tendrás 10 minutos para escribirlo aquí.' }, updated_at: new Date().toISOString() }).eq('athlete_id', aid);
+      return json({ ok: true });
+    }
     if (action === 'status') {
       const g = await migrate(aid, cur?.garmin);
       return json({ connected: !!g, status: g?.status ?? null, email: g?.email ?? null, message: g?.message ?? null, last_sync: g?.last_sync ?? null });
