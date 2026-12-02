@@ -66,6 +66,8 @@ async function cloud() {
     async garmin(action, aid, extra = {}) { return this.fn('garmin', action, aid, extra); },
     async tick() { const { data, error } = await sb.functions.invoke('tick', { body: {} }); if (error) throw Error('No se pudo lanzar la sincronización.'); if (data?.error) throw Error(data.error); return data; },
     async plan(aid, extra) { return this.fn('plan', 'propose', aid, extra); },
+    async review(aid, extra) { return this.fn('review', 'run', aid, extra); },
+    async lastReview(aid) { const { data } = await sb.from('ai_reviews').select('created_at,data').eq('athlete_id', aid).order('created_at', { ascending: false }).limit(1); return data?.[0] ?? null; },
     async fn(name, action, aid, extra = {}, retry = true) {
       const tok = (await sb.auth.getSession()).data.session?.access_token;
       const r = await fetch(`${CONFIG.supabaseUrl}/functions/v1/${name}?action=${action}`, { method: 'POST', headers: { Authorization: `Bearer ${tok}`, apikey: CONFIG.supabaseAnonKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ athlete_id: aid, ...extra }) });
@@ -137,6 +139,8 @@ function demo() {
     async garminActivity() { return null; },
     async garminActivities() { return []; },
     async garminMetrics() { return []; },
+    async lastReview() { return null; },
+    async review() { throw Error('Necesita la nube.'); },
     async pending() { return []; },
     async saveQuestionnaire() {},
     async saveRoutine() {},

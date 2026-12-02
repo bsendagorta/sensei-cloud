@@ -214,8 +214,8 @@ const needTxt = (t, sl, days) => { const lower = t.unit === 's' || t.unit === 'm
 // Todos los datos de la ficha, en una sola carga. El motor «Sensei te conoce» necesita el historial completo.
 async function athleteData(a) {
   const now = todayISO(), G = goalOf(a);
-  const [tests, controls, sessions, well, acts, gm] = await Promise.all([db.tests(a.id), db.controls(a.id), db.sessions(a.id, '2000-01-01', addDays(now, 60)), db.wellness(a.id, '2000-01-01'), db.garminActivities(a.id, '2000-01-01'), db.garminMetrics(a.id).catch(() => [])]);
-  const D = { now, G, tests, controls, sessions, well, acts, sm: summary(tests, controls, now, a.exam_date) , gm: garminMetrics(gm ?? [])};
+  const [tests, controls, sessions, well, acts, gm, ai] = await Promise.all([db.tests(a.id), db.controls(a.id), db.sessions(a.id, '2000-01-01', addDays(now, 60)), db.wellness(a.id, '2000-01-01'), db.garminActivities(a.id, '2000-01-01'), db.garminMetrics(a.id).catch(() => []), db.lastReview(a.id).catch(() => null)]);
+  const D = { now, G, tests, controls, sessions, well, acts, sm: summary(tests, controls, now, a.exam_date) , gm: garminMetrics(gm ?? []), ai};
   if (G.kind === 'endurance') D.end = endurance(a.goal, acts, now, a.exam_date, D.gm?.lt?.pace ? [{ sport: 'run', date: D.gm.lt.date || now, d: 3600 / D.gm.lt.pace * 1000, t: 3600, src: 'umbral' }] : []);
   else if (conoceReady(tests)) D.m = conoceModel(a, D, now);
   try { D.learn = learning(D, D, now); } catch (e) { console.warn('Aprendizaje:', e); D.learn = null; }
@@ -300,7 +300,12 @@ async function viewAthlete() {
   if (S.sub === 'ctl') return head + (await controlsFor(a));
   if (S.sub === 'tests' && coach) return head + (await testsFor(a));
   const D = await athleteData(a);
-  if (S.sub === 'prev') return head + (D.end ? enduranceView(a, D, coach) : D.m ? conoceView(a, D, coach) : previsionFor(a, D)) + twinView(a, D, coach) + (coach ? seqView(D.twin) : '') + learnView(D, coach);
+  if (S.sub === 'prev') {
+    // Arriba lo que importa: el análisis de Sensei (Claude) y la tabla de previsión. Todo lo demás, plegado.
+    const view = D.end ? enduranceView(a, D, coach) : D.m ? conoceView(a, D, coach) : previsionFor(a, D), cut = view.indexOf('<!--more-->');
+    const main = cut >= 0 ? view.slice(0, cut) : view, rest = cut >= 0 ? view.slice(cut) : '';
+    return head + aiCard(a, D) + main + `<details class="more-model"><summary>Más datos del modelo</summary>${rest}${twinView(a, D, coach)}${coach ? seqView(D.twin) : ''}${learnView(D, coach)}</details>`;
+  }
   const left = a.exam_date ? days(now, a.exam_date) : null, h = headline(D);
   const next = D.sessions.filter((s) => s.status === 'planned' && s.date >= now).slice(0, 3);
   const ms = muscleState(D.sessions, D.acts, now);
@@ -409,7 +414,7 @@ function conoceView(a, D, coach = true) {
   </section>
   <section class="block"><div class="sb-head"><span>Prueba</span><span>Hoy</span><span>Al examen (rango)</span><span>Objetivo</span><span>Nota</span></div>${ts.map(row).join('')}
    <p class="foot"><span class="only-wide">La barra clara es lo previsto para el examen; la intensa, lo de hoy. </span>Toca una prueba para ver su trayectoria.</p></section>
-  ${gain && scen.prev != null ? `<section class="block"><h2 class="sec">Dónde está tu margen</h2><div class="stats"><div><b class="mid">${esc(gain.t.name)}</b><span>es la prueba con más puntos por ganar (${n1(gain.g)} hasta el 10)</span></div>${risk.length ? `<div><b class="mid no">${risk.length}</b><span>prueba${risk.length === 1 ? '' : 's'} por debajo del 6 al examen: ${esc(risk.join(', '))}</span></div>` : ''}</div></section>` : ''}
+  <!--more-->${gain && scen.prev != null ? `<section class="block"><h2 class="sec">Dónde está tu margen</h2><div class="stats"><div><b class="mid">${esc(gain.t.name)}</b><span>es la prueba con más puntos por ganar (${n1(gain.g)} hasta el 10)</span></div>${risk.length ? `<div><b class="mid no">${risk.length}</b><span>prueba${risk.length === 1 ? '' : 's'} por debajo del 6 al examen: ${esc(risk.join(', '))}</span></div>` : ''}</div></section>` : ''}
   ${coach && last ? `<section class="block"><h2 class="sec">¿Acierta con datos reales?</h2>
     <div class="proof"><div><span>Tu 1500 m del ${dShort(last.date)}</span><b class="mid">${hms(last.actual)}</b></div><div><span>Lo que predecían tus entrenos antes</span><b class="mid">${hms(last.pred)}</b></div><div><span>Error</span><b class="mid ${Math.abs(last.err) <= 0.03 ? 'ok' : 'no'}">${last.err > 0 ? '+' : ''}${n1(last.err * 100)} %</b></div></div>
     <p class="foot">Aprendido de tus datos: pierdes ritmo al alargar con un exponente de ${last.k.k.toLocaleString('es-ES', { maximumFractionDigits: 3 })}${last.k.learned ? '' : ' (general)'} y tus series se corrigen ×${last.rep.f.toLocaleString('es-ES', { maximumFractionDigits: 2 })}${last.rep.learned ? ` (${last.rep.n} comparaciones)` : ''}.</p></section>` : ''}
@@ -528,6 +533,47 @@ function learnView(D, coach) {
     ${L.learning.length ? `<p class="foot">Aún aprendiendo (pocos datos): ${esc(L.learning.slice(0, 8).join(', ').toLowerCase())}.</p>` : ''}</section>`;
 }
 
+
+// ── Análisis de Sensei con Claude: previsión razonada y evaluación del entrenamiento (beneficios y cumplimiento) ──
+function reviewContext(a, D) {
+  const c = planContext(a, D), since = addDays(D.now, -28), byG = new Map(D.acts.map((x) => [String(x.id), x]));
+  const planTxt = (s) => (s.blocks ?? []).map((b) => `${b.rounds > 1 ? b.rounds + '× ' : ''}${b.title}: ${(b.exercises ?? []).map((x) => [x.name, x.dose, x.rest && `rec ${x.rest}`, x.result && `resultado ${x.result}`].filter(Boolean).join(' ')).join('; ')}`).join(' | ').slice(0, 700);
+  const real = (g) => g && { min: Math.round(g.minutes ?? 0), km: g.distance > 0 ? Math.round(g.distance / 10) / 100 : null, ritmo_medio: g.distance > 0 && /run/.test(g.type ?? '') ? paceKm(g.minutes * 60 / g.distance * 1000) : null, fc_media: g.hr ?? null, carga: g.load ? Math.round(g.load) : null,
+    vueltas_trabajo: (g.laps ?? []).filter((l) => !/WARMUP|RECOVERY|COOLDOWN|REST/i.test(l.intensity ?? '')).slice(0, 16).map((l) => `${Math.round(l.distance)} m en ${hms(l.seconds)}${l.hr ? ` a ${Math.round(l.hr)} ppm` : ''}`),
+    series_reloj: (g.sets ?? []).slice(0, 24).map((x) => `${SET_NAMES[x.exercise] ?? x.exercise ?? 'serie'} ${x.reps ?? ''}${x.weightKg ? ` × ${x.weightKg} kg` : ''}`) };
+  const linked = new Set(D.sessions.map((s) => String(s.garmin_id)).filter(Boolean));
+  c.sesiones_ultimas_4_semanas = D.sessions.filter((s) => s.date >= since && s.date <= D.now).map((s) => ({ fecha: s.date, sesion: s.name, estado: s.status === 'completed' ? 'hecha' : 'planificada, sin actividad registrada', previsto: planTxt(s), notas: s.notes ?? null, esfuerzo_percibido: s.rpe ?? null, molestias: s.pain ?? null, real: real(s.garmin_id ? byG.get(String(s.garmin_id)) : null) }));
+  c.actividades_sin_planificar = D.acts.filter((x) => x.date >= since && !linked.has(String(x.id)) && !/meditation|sauna|walking/i.test(x.type ?? '')).map((x) => ({ fecha: x.date, nombre: x.name, ...real(x) }));
+  const T = D.twin, at = (d) => T?.series?.find((x) => x.date === d);
+  c.beneficios_medidos = { forma_hace_28_dias: at(addDays(D.now, -28)) ? { fitness: Math.round(at(addDays(D.now, -28)).fit), fatiga: Math.round(at(addDays(D.now, -28)).fat) } : null,
+    forma_hoy: T?.today ? { fitness: Math.round(T.today.fit), fatiga: Math.round(T.today.fat) } : null,
+    eficiencia_aerobica: T?.phys?.eff?.trend ? { cambio_mensual_pct: Math.round((T.phys.eff.trend.b * 30) / T.phys.eff.trend.my * 1000) / 10, clara: Math.abs(T.phys.eff.trend.t) >= 2, carreras: T.phys.eff.n } : null,
+    pulso_reposo: { ultimos_7: T?.phys?.rhr7 ?? null, media_60: T?.phys?.rhr60 ?? null }, vfc: { ultimos_7: T?.phys?.hrv7 ?? null, base_60: T?.phys?.hrv60 ?? null },
+    vo2max_garmin: D.gm?.vo2 ? { ahora: D.gm.vo2.value, hace_3_meses: D.gm.vo2.before?.value ?? null } : null,
+    rendimiento_sesiones_medidas: (() => { const p = D.learn?.perf ?? [], m = (xs) => { const v = xs.map((x) => x.score).sort((x, y) => x - y); return v.length ? Math.round((v[v.length >> 1] - 1) * 1000) / 10 : null; };
+      return { ultimas_4_semanas_pct_sobre_su_nivel: m(p.filter((x) => x.date >= since)), cuatro_semanas_anteriores: m(p.filter((x) => x.date < since && x.date >= addDays(since, -28))) }; })(),
+    controles_recientes: D.controls.filter((x) => x.date >= addDays(D.now, -90)).map((x) => ({ fecha: x.date, prueba: x.test_key ?? x.test_id, valor: x.value, estimado: !!x.estimated })) };
+  return c;
+}
+function aiCard(a, D) {
+  const R = D.ai, d = R?.data, P = d?.prevision, E = d?.evaluacion, when = R ? new Date(R.created_at) : null, old = !when || Date.now() - when > 20 * 3600e3;
+  const btn = `<button class="btn ${R ? '' : 'primary'}" data-act="aiReview" data-aid="${a.id}">${R ? 'Actualizar análisis' : 'Generar análisis'}</button>`;
+  if (!d) return `<section class="block ai-card"><h2 class="sec">Análisis de Sensei</h2><p class="muted">Previsión razonada para tu objetivo y evaluación de tus últimas 4 semanas: qué te han aportado y cómo has cumplido lo planificado. Tarda unos 30 segundos.</p><div class="row c-act">${btn}</div></section>`;
+  const st = { cumplida: 'ok', parcial: 'warn', 'no hecha': 'no' };
+  return `<section class="block ai-card"><h2 class="sec">Análisis de Sensei</h2>
+    <div class="ai-top"><div><span class="muted">Previsión</span><b class="mid">${esc(P?.nota_o_tiempo_central ?? '—')}</b><small>${esc(P?.rango ?? '')}${P?.confianza ? `, confianza ${esc(P.confianza)}` : ''}</small></div>
+      <div><span class="muted">Cumplimiento (4 semanas)</span><b class="mid ${E?.cumplimiento_pct >= 80 ? 'ok' : E?.cumplimiento_pct >= 50 ? 'warn' : E?.cumplimiento_pct != null ? 'no' : ''}">${E?.cumplimiento_pct != null ? Math.round(E.cumplimiento_pct) + ' %' : '—'}</b></div></div>
+    ${P?.resumen ? `<p>${esc(P.resumen)}</p>` : ''}
+    ${P?.pruebas?.length ? `<table class="bt st ai-t"><thead><tr><th>Prueba</th><th>Hoy</th><th>Al objetivo</th><th>Por qué</th></tr></thead><tbody>${P.pruebas.map((x) => `<tr><td><b>${esc(x.prueba)}</b></td><td>${esc(x.hoy)}</td><td>${esc(x.al_objetivo)}<small>${esc(x.rango)}</small></td><td class="why">${esc(x.por_que)}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${E ? `<h3 class="sub">Tus últimas 4 semanas</h3>${E.resumen ? `<p>${esc(E.resumen)}</p>` : ''}
+      ${E.beneficios?.length ? `<ul class="ai-l good">${E.beneficios.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+      ${E.alertas?.length ? `<ul class="ai-l bad">${E.alertas.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+      ${E.siguiente_paso ? `<p class="concl-line"><span class="dot"></span><b>Siguiente paso:</b> ${esc(E.siguiente_paso)}</p>` : ''}
+      ${E.sesiones?.length ? `<details><summary>Sesión a sesión (${E.sesiones.length})</summary><ul class="tw-rec">${E.sesiones.map((x) => `<li><span>${dShort(x.fecha)}</span><b>${esc(x.sesion)} <em class="tag ${st[x.estado] ?? ''}">${esc(x.estado)}</em></b><em>${esc(x.comentario)}</em></li>`).join('')}</ul></details>` : ''}` : ''}
+    <p class="foot">Hecho con Claude el ${when.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })} a las ${when.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })} con los datos de Sensei y de Garmin.${old ? ' Puede haber datos nuevos desde entonces.' : ''}</p>
+    <div class="row c-act">${btn}</div></section>`;
+}
+
 // ── Previsión para pruebas a medida (sin el motor de AENA): último control y tendencia, comprobada ──
 function spark(t, hist) {
   const pts = hist.filter((c) => Number.isFinite(Number(c.value))); if (pts.length < 2) return '';
@@ -575,7 +621,7 @@ function enduranceView(a, D, coach = true) {
   return goalLine + `<section class="board"><div class="board-main"><span class="board-k">${esc(a.exam_name || G.name)}: tiempo previsto</span><b class="huge">${hms(tot ?? E.totalProj ?? E.total)}</b><span class="board-sub">${known ? (multi ? 'Natación, transiciones, bici y carrera, el día de la prueba' : 'el día de la prueba') : 'Faltan datos de algún segmento'}</span></div>${left != null ? `<div class="board-side"><b class="mid">${left}</b><span>días para el ${dShort(a.exam_date)}</span></div>` : ''}</section>
   ${split ? `<section class="block">${split}</section>` : ''}
   <div class="glance">${E.legs.map(legCard).join('')}</div>
-  ${coach ? `<section class="block"><h2 class="sec">Conclusiones <span class="coach-only">solo entrenador</span></h2>${E.conclusions.length ? E.conclusions.map((c) => `<p class="concl-line"><span class="dot ${c.level}"></span>${esc(c.text)}</p>`).join('') : '<p class="muted">Sin conclusiones todavía.</p>'}
+  <!--more-->${coach ? `<section class="block"><h2 class="sec">Conclusiones <span class="coach-only">solo entrenador</span></h2>${E.conclusions.length ? E.conclusions.map((c) => `<p class="concl-line"><span class="dot ${c.level}"></span>${esc(c.text)}</p>`).join('') : '<p class="muted">Sin conclusiones todavía.</p>'}
     <div class="stats"><div><b class="mid">${E.checks.length}</b><span>previsiones comprobadas</span></div><div><b class="mid">${E.mae != null ? n1(E.mae * 100) + ' %' : '—'}</b><span>error medio</span></div></div>
     <details><summary>Cómo se calcula</summary><p class="muted">Sin controles: cada actividad del reloj es una medida. Para cada segmento se toma el mejor esfuerzo de las últimas 6 semanas (actividad entera, tramo o serie) y se lleva a la distancia de la prueba con el exponente de fatiga del deportista. Las series se corrigen con lo aprendido al compararlas con sus esfuerzos continuos. ${multi ? 'En triatlón se suma un 5 % en natación por aguas abiertas, un ritmo sostenible en bici, el coste de correr tras la bici y las transiciones.' : ''} Hacia la prueba solo cuenta la mitad de una mejora medida, como mucho un 3 % al mes.</p></details></section>` : ''}`;
 }
@@ -1053,6 +1099,13 @@ const ACTIONS = {
     });
   },
   async newSession({ date }) { const aid = mode() === 'athlete' ? selfId() : S.view === 'athlete' ? S.aid : athletes[0]?.id; if (!aid) throw Error('Primero añade un deportista.'); await sessionDialog({ date, status: 'planned', type: 'strength_training', blocks: [] }, aid); },
+  async aiReview({ aid }) {
+    const a = athletes.find((x) => x.id === aid), box = $('.ai-card .c-act');
+    if (box) box.innerHTML = '<p class="muted">Analizando con Claude… (unos 30 segundos)</p>';
+    try { const D = await athleteData(a); const r = await db.review(aid, { context: reviewContext(a, D), today: todayISO() }); toast('Análisis actualizado'); }
+    catch (e) { toast(/401|x-api-key/.test(e.message) ? 'La clave de Claude no es válida.' : e.message); }
+    await render();
+  },
   async pushGarmin({ id, aid }) { await db.markPush(id); const t = await db.tick().catch(() => null); toast(t?.started ? 'Enviando a Garmin: estará en uno o dos minutos' : 'Se enviará a Garmin en la próxima sincronización'); $('#dlg')?.close(); await render(); },
   async viewSession({ id, aid }) { const all = await db.sessions(aid, '1900-01-01', '2999-12-31'); const s = all.find((x) => x.id === id); if (s) await sessionDetail(s, aid); },
   async editSession({ id, aid }) { const all = await db.sessions(aid, '1900-01-01', '2999-12-31'); const s = all.find((x) => x.id === id); if (s) await sessionDialog(s, aid); },

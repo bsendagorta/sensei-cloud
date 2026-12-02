@@ -563,3 +563,12 @@ dialog{background:var(--surface);border:0}
 .sv-bar{fill:var(--accent);opacity:.8}.sv-bar.pos{fill:var(--go)}.sv-bar.neg{fill:var(--warn)}
 .k-l1{background:var(--accent)}.k-l2{background:#E879A6}.k-l3{background:var(--go)}
 .warn-t{color:var(--warn)}
+/* Análisis de Sensei (Claude) */
+.ai-card{display:grid;gap:10px}
+.ai-card p{margin:0;line-height:1.5;max-width:72ch}
+.ai-top{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.ai-top div{display:grid;gap:2px}.ai-top small{color:var(--text-3)}
+.ai-t td.why{font-family:inherit;color:var(--text-2);font-size:13px}
+.ai-l{margin:0;padding-left:18px;display:grid;gap:4px;line-height:1.45}.ai-l.good li::marker{color:var(--go)}.ai-l.bad li::marker{color:var(--warn)}
+.tag{font-style:normal;font-size:11.5px;padding:1px 6px;border-radius:5px;background:var(--surface-3);margin-left:4px}.tag.ok{color:var(--go)}.tag.warn{color:var(--warn)}.tag.no{color:var(--stop)}
+.more-model{margin:8px var(--pad) 24px}.more-model > summary{cursor:pointer;padding:12px 0;color:var(--text-2);font-weight:600}
