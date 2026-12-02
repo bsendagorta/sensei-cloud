@@ -1,7 +1,7 @@
 import { connect } from './data.js';
 import { TEMPLATES, SESSION_TYPES, nota, fmtValue, parseValue, days, addDays, monday, todayISO, level, gapText, summary, validateSession, lowerIsBetter, backtest, readiness, weekly, GOALS, goalOf, endurance, hms, paceTxt, SPORT, runChecks } from './core.js';
 import { conoceReady, conoceModel, learning } from './engine.js';
-import { twin, extraFactors, kindOf, garminMetrics, formHistory, moon } from './twin.js';
+import { twin, extraFactors, kindOf, garminMetrics, formHistory, moon, scenarios } from './twin.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -222,6 +222,7 @@ async function athleteData(a) {
   try {
     const routine = (a.routine ?? []).flatMap((r) => (r.days ?? []).map((day) => ({ day: day - 1, minutes: r.start && r.end ? Math.max(15, (Number(r.end.slice(0, 2)) * 60 + Number(r.end.slice(3, 5))) - (Number(r.start.slice(0, 2)) * 60 + Number(r.start.slice(3, 5)))) : 60 })));
     D.twin = twin(D, D.learn?.perf ?? [], now, { until: a.exam_date ?? D.m?.exam ?? null, female: a.sex === 'mujer', routine, gm: D.gm });
+    D.scen = scenarios(D.acts, D.well, D.learn?.perf ?? []);
     if (D.learn) { const seen = new Set(D.learn.list.map((f) => f.key)); D.learn.list.push(...extraFactors(D.twin.extraItems).filter((f) => !seen.has(f.key) && f.delta != null && Math.abs(f.delta) >= 1)); }
   } catch (e) { console.warn('Gemelo:', e); D.twin = null; }
   return D;
@@ -343,6 +344,8 @@ function planContext(a, D) {
         garmin: D.gm ? { vo2max: D.gm.vo2?.value ?? null, umbral_lactico: D.gm.lt ? { ritmo: paceKm(D.gm.lt.pace), fc: D.gm.lt.hr } : null, prediccion_5k_10k: D.gm.race ? [hms(D.gm.race.r5), hms(D.gm.race.r10)] : null, estado: D.gm.status?.label ?? null, reparto_carga_mes: D.gm.balance?.text ?? null, ftp_w: D.gm.ftp?.watts ?? null } : null, bici_40km_kmh: T.paces.bike ? Math.round(T.paces.bike.kmh * 10) / 10 : null, natacion_100m: T.paces.swim ? hms(T.paces.swim.per100) : null };
     }
     if (D.twin?.seq) c.combinaciones = { mejor: D.twin.seq.perf.filter((g) => g.delta > 0).slice(0, 5).map((g) => `${g.label}: +${Math.round(g.delta * 10) / 10} % (${g.n}, ${g.conf})`), peor: D.twin.seq.perf.filter((g) => g.delta < 0).slice(-5).map((g) => `${g.label}: ${Math.round(g.delta * 10) / 10} % (${g.n}, ${g.conf})`), recuperacion_vfc: D.twin.seq.recovery.map((r) => `${r.combo}: ${Math.round(r.hrv * 100)} % (${r.n})`) };
+    if (D.scen) c.escenarios_aprendidos = { rinde_mejor_o_peor: D.scen.cells.filter((x) => x.n >= 3 && Math.abs(x.delta) >= 2).sort((x, y) => Math.abs(y.delta) - Math.abs(x.delta)).slice(0, 10).map((x) => `${x.target} ${x.kind === 'ayer' ? 'después de ' + x.ctx + ' el día anterior' : x.kind === 'mismo día' ? 'el mismo día tras ' + x.ctx : 'tras ' + x.ctx}: ${x.delta > 0 ? '+' : ''}${Math.round(x.delta * 10) / 10} % (${x.n} sesiones, ${x.conf})`),
+      recuperacion_por_combinacion: D.scen.recovery.map((r) => `${r.combo}: VFC ${Math.round(r.hrv * 100)} % al día siguiente (${r.n} días)`) };
     c.carga_y_riesgo = { relacion_7_28: k.ratio != null ? Math.round(k.ratio * 100) / 100 : null, zona: k.zone, cambio_semana_pct: k.ramp != null ? Math.round(k.ramp * 100) : null, musculos_en_sobrecarga: k.over, molestias_recientes: k.recentPain, molestias_vs_carga: k.painInfo };
   }
   return c;
@@ -712,6 +715,23 @@ function seqView(T) {
    ${Q.recovery.length ? `<h3 class="sub">Cómo se recupera según lo que hace en el día</h3><table class="bt st"><thead><tr><th>Día de entreno</th><th>VFC a la mañana siguiente</th><th>Días</th></tr></thead><tbody>${Q.recovery.map((r) => `<tr><td><b>${esc(cap(r.combo))}</b>${r.double ? '<small>doble sesión</small>' : ''}</td><td class="${r.hrv < -0.05 ? 'warn-t' : ''}">${pct(r.hrv)}</td><td>${r.n}</td></tr>`).join('')}</tbody></table><p class="foot">Frente a su VFC media de los 7 días anteriores. Una caída fuerte indica que esa combinación le cuesta más recuperar.</p>` : ''}</section>`;
 }
 
+
+// ── Escenarios: orden y combinación de entrenamientos (solo entrenador) ──
+function scenarioView(D) {
+  const S2 = D.scen; if (!S2) return '';
+  const targets = [...new Set(S2.cells.map((c) => c.target))];
+  const row = (c) => `<li><span class="fx-b ${c.delta >= 0 ? 'ok' : 'no'}">${c.delta >= 0 ? '+' : '−'}${n1(Math.abs(c.delta), 1)} %</span><div><b>${esc(cap(c.target))} ${c.kind === 'ayer' ? 'después de' : c.kind === 'mismo día' ? 'el mismo día tras' : 'tras'} ${esc(c.ctx)}${c.kind === 'ayer' ? ' el día anterior' : c.kind === 'dos días' ? ' (dos días antes → ayer)' : ''}</b><small class="${c.conf === 'Patrón' ? 'ok' : ''}">${c.n} sesiones, ${c.conf.toLowerCase()}</small></div></li>`;
+  const blocks = targets.map((t) => { const cs = S2.cells.filter((c) => c.target === t && c.n >= 2); if (!cs.length) return '';
+    const best = [...cs].sort((x, y) => y.delta - x.delta).slice(0, 3), worst = [...cs].sort((x, y) => x.delta - y.delta).filter((c) => c.delta < 0 && !best.includes(c)).slice(0, 3);
+    return `<h3 class="sub">${esc(cap(t))}: qué le hace rendir mejor y peor</h3><ul class="fx">${[...best, ...worst].map(row).join('')}</ul>`; }).join('');
+  return `<section class="block"><h2 class="sec">Escenarios: orden y combinación de entrenamientos <span class="coach-only">solo entrenador</span></h2>
+    <p class="foot">Para cada sesión medida se mira qué hizo el día anterior, los dos días anteriores y antes ese mismo día (doble sesión), y se compara su rendimiento con su nivel habitual en ese tipo de sesión. Así se ve, por ejemplo, si corre mejor tras nadar o tras descansar.</p>
+    ${blocks || '<p class="muted">Aún no hay sesiones medidas suficientes para comparar escenarios.</p>'}
+    ${S2.recovery.length ? `<h3 class="sub">Cómo queda al día siguiente según lo que entrena en el día</h3><table class="bt st"><thead><tr><th>Día de</th><th>VFC a la mañana siguiente</th><th>Días</th></tr></thead><tbody>${S2.recovery.map((r) => `<tr><td><b>${esc(cap(r.combo))}</b>${r.double ? '<small>doble sesión</small>' : ''}</td><td>${pct(r.hrv)}</td><td>${r.n}</td></tr>`).join('')}</tbody></table>
+      <p class="foot">Frente a su media de VFC de los 7 días anteriores. Cuanto más baja, más le cuesta recuperarse de esa combinación.</p>` : ''}
+    <p class="foot">Con menos de 3 sesiones por escenario es solo una pista; desde 6, un patrón. Lo que salga como patrón se usa al proponer entrenamientos.</p></section>`;
+}
+
 // ── Deportista del estudio: solo lo que aprende el algoritmo (sin planificación, calendario ni controles) ──
 const medianOf = (xs) => { const v = xs.filter(Number.isFinite).sort((p, q) => p - q); return v.length ? (v.length % 2 ? v[v.length >> 1] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2) : null; };
 function lineSvg(series, { h = 150, cls = ['l1', 'l2', 'l3'], marks = [], zero = false, labels = [] } = {}) {
@@ -793,6 +813,9 @@ async function viewPatterns() {
   for (const { a, D } of withData) for (const f of D.learn?.list ?? []) { if (f.delta == null) continue; const x = factor.get(f.key) ?? { label: f.label, kind: f.kind, items: [] }; x.items.push({ name: a.name, delta: f.delta, conf: f.conf, odd: f.odd }); factor.set(f.key, x); }
   const common = [...factor.values()].filter((x) => x.items.length >= 2).map((x) => { const pos = x.items.filter((i) => i.delta > 0).length, neg = x.items.length - pos, med = x.items.map((i) => i.delta).sort((p, q) => p - q)[x.items.length >> 1];
     return { ...x, agree: Math.max(pos, neg), dir: pos >= neg ? 1 : -1, med }; }).sort((p, q) => q.agree / q.items.length - p.agree / p.items.length || q.items.length - p.items.length);
+  const scen = new Map();
+  for (const { a, D } of withData) for (const c of D.scen?.cells ?? []) { if (c.n < 3) continue; const k = `${c.target}|${c.kind}|${c.ctx}`; const x = scen.get(k) ?? { c, items: [] }; x.items.push({ name: a.name, delta: c.delta }); scen.set(k, x); }
+  const scenCommon = [...scen.values()].filter((x) => x.items.length >= 2).map((x) => ({ ...x, pos: x.items.filter((i) => i.delta > 0).length })).sort((p, q) => q.items.length - p.items.length);
   const resp = new Map();
   for (const { a, D } of withData) for (const r of D.twin?.responses ?? []) { if (r.hrv == null) continue; const x = resp.get(r.kind) ?? []; x.push({ name: a.name, hrv: r.hrv, back: r.back }); resp.set(r.kind, x); }
   const med = (xs) => { const v = xs.filter(Number.isFinite).sort((p, q) => p - q); return v.length ? v[v.length >> 1] : null; };
@@ -805,6 +828,7 @@ async function viewPatterns() {
    ${common.length ? `<ul class="fx">${common.slice(0, 14).map((x) => `<li><span class="fx-b ${x.dir > 0 ? 'ok' : 'no'}">${x.agree} de ${x.items.length}</span><div><b>${esc(x.label)}</b><p>${x.kind === 'flag' ? (x.dir > 0 ? 'Les ayuda' : 'Les penaliza') : x.dir > 0 ? 'Más alto, mejor' : 'Más alto, peor'} en ${x.agree} de ${x.items.length} deportistas; efecto mediano ${n1(Math.abs(x.med))} %.</p><small>${esc(x.items.map((i) => `${i.name.split(' ')[0]} ${i.delta > 0 ? '+' : '−'}${n1(Math.abs(i.delta))} % (${i.conf.toLowerCase()})`).join(', '))}</small></div></li>`).join('')}</ul>`
      : '<p class="muted">Aún no hay factores medidos en al menos dos deportistas.</p>'}
    <p class="foot">Un patrón común pesa más cuando coincide en muchos deportistas y cada uno lo tiene como «patrón», no como «indicio». Con pocos deportistas, tómalo como hipótesis.</p></section>
+  <section class="block"><h2 class="sec">Escenarios que se repiten</h2>${scenCommon.length ? `<ul class="fx">${scenCommon.slice(0, 12).map((x) => `<li><span class="fx-b ${x.pos * 2 >= x.items.length ? 'ok' : 'no'}">${Math.max(x.pos, x.items.length - x.pos)} de ${x.items.length}</span><div><b>${esc(cap(x.c.target))} ${x.c.kind === 'ayer' ? 'después de ' + esc(x.c.ctx) + ' el día anterior' : x.c.kind === 'mismo día' ? 'el mismo día tras ' + esc(x.c.ctx) : 'tras ' + esc(x.c.ctx)}</b><small>${esc(x.items.map((i) => `${i.name.split(' ')[0]} ${i.delta > 0 ? '+' : '−'}${n1(Math.abs(i.delta), 1)} %`).join(', '))}</small></div></li>`).join('')}</ul>` : '<p class="muted">Aún no hay escenarios medidos (3 sesiones o más) en al menos dos deportistas.</p>'}</section>
   <section class="block"><h2 class="sec">Cómo responde el cuerpo a cada tipo de sesión</h2>
    ${resp.size ? `<table class="bt st"><thead><tr><th>Tipo</th><th>VFC al día siguiente (mediana)</th><th>Días hasta recuperar</th><th>Deportistas</th></tr></thead><tbody>${[...resp].map(([k, xs]) => `<tr><td><b>${esc(cap(k))}</b></td><td>${pct(med(xs.map((x) => x.hrv)))}</td><td>${med(xs.map((x) => x.back)) != null ? n1(med(xs.map((x) => x.back)), 0) : '—'}</td><td>${xs.length}<small>${esc(xs.map((x) => x.name.split(' ')[0]).join(', '))}</small></td></tr>`).join('')}</tbody></table>` : '<p class="muted">Aún sin datos de VFC suficientes.</p>'}</section>`;
 }
