@@ -213,7 +213,7 @@ async function athleteData(a) {
   try { D.learn = learning(D, D, now); } catch (e) { console.warn('Aprendizaje:', e); D.learn = null; }
   try {
     const routine = (a.routine ?? []).flatMap((r) => (r.days ?? []).map((day) => ({ day: day - 1, minutes: r.start && r.end ? Math.max(15, (Number(r.end.slice(0, 2)) * 60 + Number(r.end.slice(3, 5))) - (Number(r.start.slice(0, 2)) * 60 + Number(r.start.slice(3, 5)))) : 60 })));
-    D.twin = twin(D, D.learn?.perf ?? [], now, { until: a.exam_date ?? D.m?.exam ?? null, female: a.sex === 'mujer', routine });
+    D.twin = twin(D, D.learn?.perf ?? [], now, { until: a.exam_date ?? D.m?.exam ?? null, female: a.sex === 'mujer', routine, gm: D.gm });
     if (D.learn) { const seen = new Set(D.learn.list.map((f) => f.key)); D.learn.list.push(...extraFactors(D.twin.extraItems).filter((f) => !seen.has(f.key) && f.delta != null && Math.abs(f.delta) >= 1)); }
   } catch (e) { console.warn('Gemelo:', e); D.twin = null; }
   return D;
@@ -455,7 +455,8 @@ function twinView(a, D, coach) {
       ${valid(P.hrMax) ? `<div><dt>FC máxima observada</dt><dd>${Math.round(P.hrMax)} ppm (la 3.ª más alta registrada)</dd></div>` : ''}
       <div><dt>Eficiencia aeróbica (velocidad por latido)</dt><dd>${esc(effTxt)}</dd></div>
       ${R.run ? `<div><dt>Carrera, ritmos estimados</dt><dd>5 km ${hms(R.run.r5)} (${paceKm(R.run.r5 / 5)}), 10 km ${hms(R.run.r10)} (${paceKm(R.run.r10 / 10)})</dd></div>
-        <div><dt>Umbral (ritmo de 1 hora)</dt><dd>${paceKm(R.run.threshold)} según Sensei${R.run.learned ? ' (su curva personal)' : ''}${GM.lt ? `; ${paceKm(GM.lt.pace)}${GM.lt.hr ? ` a ${GM.lt.hr} ppm` : ''} según el umbral láctico de Garmin (${dShort(GM.lt.date)})` : ''}</dd></div>
+        <div><dt>Umbral (ritmo de 1 hora)</dt><dd>${GM.lt ? `${paceKm(GM.lt.pace)}${GM.lt.hr ? ` a ${GM.lt.hr} ppm` : ''}, umbral láctico medido por el reloj (${dShort(GM.lt.date)})` : `${paceKm(R.run.threshold)}, estimado por Sensei`}</dd></div>
+        <div><dt>Cómo se calculan</dt><dd>Desde ${R.run.from ? `su ${esc(R.run.from.src === 'serie' ? 'serie' : 'esfuerzo')} de ${n1(R.run.from.d / 1000, 1)} km del ${dShort(R.run.from.date)}` : 'sus mejores esfuerzos'}, con un exponente de fatiga de ${n1(R.run.k, 3)} ${R.run.anchored ? 'aprendido de sus esfuerzos y del umbral láctico del reloj' : R.run.learned ? 'aprendido de sus esfuerzos' : 'general (aún no hay datos para aprender el suyo)'}. Los rodajes no cuentan: no son esfuerzos de rendimiento.</dd></div>
         <div><dt>Zonas de ritmo${GM.lt ? ' (desde el umbral láctico de Garmin)' : ''}</dt><dd>${zones.map(([n, lo, hi]) => `${n} ${lo && hi ? `${paceKm(lo)}–${paceKm(hi).replace(' /km', '')}` : lo ? `más lento de ${paceKm(lo)}` : `más rápido de ${paceKm(hi)}`}`).join('; ')}</dd></div>` : ''}
       ${R.bike ? `<div><dt>Bici 40 km</dt><dd>${n1(R.bike.kmh)} km/h (${hms(R.bike.t40)})</dd></div>` : ''}
       ${R.swim ? `<div><dt>Natación 1500 m</dt><dd>${hms(R.swim.per100)} /100 m${valid(R.swim.css) ? `, velocidad crítica ${hms(100 / R.swim.css)} /100 m` : ''}</dd></div>` : ''}

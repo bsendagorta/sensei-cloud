@@ -178,6 +178,7 @@ export const SPORT = { run: 'Carrera', bike: 'Bici', swim: 'Natación' };
 const VOLUME = { tri_sprint: { swim: 3, bike: 60, run: 20 }, tri_olimpico: { swim: 5, bike: 120, run: 30 }, tri_media: { swim: 7, bike: 200, run: 40 }, tri_larga: { swim: 9, bike: 300, run: 50 },
   run_5k: { run: 25 }, run_10k: { run: 35 }, run_21k: { run: 45 }, run_42k: { run: 60 }, bike_40k: { bike: 150 } };
 const DEFAULT_K = { run: 1.06, bike: 1.05, swim: 1.04 };
+const EASY = /regenerativ|rodaje|suave|recuperaci|soltar|trote|calentamiento|vuelta a la calma|easy|recovery/i;
 
 export function sportOf(type = '') {
   const t = String(type).toLowerCase();
@@ -194,7 +195,9 @@ export function efforts(acts) {
     const sp = sportOf(a.type); if (!sp || !valid(a.distance) || a.distance <= 0) continue;
     const base = sp.split('_')[0], indoor = sp.includes('_');
     const secs = valid(a.minutes) ? a.minutes * 60 : null;
-    if (secs && !(base === 'bike' && indoor)) out.push({ sport: base, date: a.date, d: a.distance, t: secs, src: 'actividad', id: a.id, name: a.name });
+    // Rodajes, regenerativos y similares no son esfuerzos de rendimiento: se guardan marcados como «suaves» y no cuentan para el nivel.
+    const easy = EASY.test(a.name ?? '');
+    if (secs && !(base === 'bike' && indoor)) out.push({ sport: base, date: a.date, d: a.distance, t: secs, src: 'actividad', id: a.id, name: a.name, easy });
     // Carrera con vueltas: cada serie de trabajo (≥ 300 m) es una medida, y también el mejor tramo continuo de 1, 2, 3, 5 y 10 km
     // sin contar calentamiento, recuperaciones ni vuelta a la calma.
     if (base === 'run' && Array.isArray(a.laps) && a.laps.length > 1) {
@@ -202,10 +205,11 @@ export function efforts(acts) {
       const ls = a.laps.filter((l) => valid(l.distance) && valid(l.seconds) && l.distance > 0 && l.seconds > 0);
       const interval = ls.some((l) => /RECOVERY|REST/i.test(l.intensity ?? ''));
       if (interval) for (const l of ls) if (work(l) && l.distance >= 300 && l.seconds / l.distance > 0.13) out.push({ sport: 'run', date: a.date, d: l.distance, t: l.seconds, src: 'serie', id: a.id, name: a.name });
-      for (const W of [1000, 2000, 3000, 5000, 10000]) {
+      // En sesiones de series, cada serie ya cuenta (con su corrección por descanso); un «tramo» ahí sería otra vez la misma serie sin corregir.
+      if (!interval) for (const W of [1000, 2000, 3000, 5000, 10000]) {
         let best = null;
         for (let i = 0; i < ls.length; i++) { if (!work(ls[i])) continue; let d = 0, t = 0; for (let j = i; j < ls.length && work(ls[j]); j++) { d += ls[j].distance; t += ls[j].seconds; if (d >= W) { if (d <= W * 1.25 && (!best || t / d < best.t / best.d)) best = { d, t }; break; } } }
-        if (best && (!secs || best.d < a.distance - 200) && best.t / best.d > 0.13) out.push({ sport: 'run', date: a.date, d: best.d, t: best.t, src: 'tramo', id: a.id, name: a.name });
+        if (best && (!secs || best.d < a.distance - 200) && best.t / best.d > 0.13) out.push({ sport: 'run', date: a.date, d: best.d, t: best.t, src: 'tramo', id: a.id, name: a.name, easy });
       }
     }
   }
@@ -214,16 +218,17 @@ export function efforts(acts) {
 
 // Exponente de fatiga personal: cuánto se te cae el ritmo al alargar la distancia (Riegel: T2 = T1 · (D2/D1)^k).
 // Se aprende de tus mejores esfuerzos en 3 o más distancias distintas; si no hay datos suficientes, el general.
-export function learnK(effs, sport, now, days_ = 180) {
-  const xs = effs.filter((e) => e.sport === sport && days(e.date, now) <= days_ && days(e.date, now) >= 0);
+export function learnK(effs, sport, now, days_ = 180, anchors = []) {
+  // Solo esfuerzos de rendimiento recientes (no rodajes) y, si hay, anclas medidas por el reloj (p. ej. umbral láctico = ritmo de 1 hora).
+  const xs = [...effs.filter((e) => e.sport === sport && !e.easy && days(e.date, now) <= days_ && days(e.date, now) >= 0), ...anchors.filter((x) => x.sport === sport)];
   const edges = sport === 'swim' ? [100, 600, 1200, 2500, 1e9] : sport === 'bike' ? [5000, 20000, 45000, 90000, 1e9] : [1000, 4000, 8000, 16000, 1e9];
   const best = [];
   for (let i = 0; i < edges.length - 1; i++) { const b = xs.filter((e) => e.d >= edges[i] && e.d < edges[i + 1]).sort((p, q) => p.t / p.d - q.t / q.d)[0]; if (b) best.push(b); }
-  if (best.length < 3) return { k: DEFAULT_K[sport], learned: false, n: best.length };
+  if (best.length < 2 || (best.length === 2 && !anchors.length)) return { k: DEFAULT_K[sport], learned: false, n: best.length };
   const X = best.map((e) => Math.log(e.d)), Y = best.map((e) => Math.log(e.t)), mx = X.reduce((s, x) => s + x, 0) / X.length, my = Y.reduce((s, y) => s + y, 0) / Y.length;
   const sxx = X.reduce((s, x) => s + (x - mx) ** 2, 0), k = X.reduce((s, x, i) => s + (x - mx) * (Y[i] - my), 0) / sxx;
   const ss = Y.reduce((s, y) => s + (y - my) ** 2, 0), res = Y.reduce((s, y, i) => s + (y - (my + k * (X[i] - mx))) ** 2, 0), r2 = ss ? 1 - res / ss : 0;
-  if (!(r2 >= 0.9) || !(k >= 1.0 && k <= 1.2)) return { k: DEFAULT_K[sport], learned: false, n: best.length, r2 };
+  if (!(r2 >= 0.9) || !(k >= 1.02 && k <= 1.16)) return { k: DEFAULT_K[sport], learned: false, n: best.length, r2 };
   return { k, learned: true, n: best.length, r2 };
 }
 
@@ -243,7 +248,7 @@ export function learnRepFactor(effs, sport, k, date) {
 }
 // Nivel en una distancia a una fecha: el mejor equivalente de las últimas 6 semanas (esfuerzos de al menos 1/4 de la distancia).
 export function levelAt(effs, sport, D, k, date, win = 42, f = 1) {
-  const xs = effs.filter((e) => e.sport === sport && e.date <= date && days(e.date, date) <= win && e.d >= D * 0.25);
+  const xs = effs.filter((e) => e.sport === sport && !e.easy && e.date <= date && days(e.date, date) <= win && e.d >= D * 0.15);
   let best = null;
   for (const e of xs) { const eq = e.t * Math.pow(D / e.d, k) * (e.src === 'serie' ? f : 1); if (!best || eq < best.eq) best = { eq, from: e }; }
   return best;

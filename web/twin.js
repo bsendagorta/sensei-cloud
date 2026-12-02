@@ -137,13 +137,16 @@ function physiology(acts, well, now) {
   const { hrMax } = hrBase(well, acts);
   return { hrv7, hrv60, hrvSd, rhr7, rhr60, rhrTrend, hrvTrend, hrMax, eff: { n: eff.length, now: effTrend ? effTrend.my + effTrend.b * 0 : mean(eff.map((e) => e.y)), trend: effTrend } };
 }
-function paces(acts, now) {
+function paces(acts, now, gm) {
   const effs = efforts(acts), out = {};
-  const at = (sp, D) => { const k = learnK(effs.filter((e) => e.src !== 'serie'), sp, now, 365), f = learnRepFactor(effs, sp, k.k, now).f, l = levelAt(effs, sp, D, k.k, now, 56, f); return l ? { secs: l.eq, k: k.k, learned: k.learned } : null; };
+  // Ancla medida por el reloj: el umbral láctico de Garmin equivale a su ritmo sostenible durante 1 hora.
+  const anchors = gm?.lt?.pace ? [{ sport: 'run', date: gm.lt.date || now, d: 3600 / gm.lt.pace * 1000, t: 3600, src: 'umbral', name: 'Umbral láctico (Garmin)' }] : [];
+  const at = (sp, D) => { const k = learnK(effs.filter((e) => e.src !== 'serie'), sp, now, 180, sp === 'run' ? anchors : []), f = learnRepFactor(effs, sp, k.k, now).f, l = levelAt(effs, sp, D, k.k, now, 56, f);
+    return l ? { secs: l.eq, k: k.k, learned: k.learned, from: l.from, anchored: sp === 'run' && anchors.length > 0 && k.learned } : null; };
   const r5 = at('run', 5000), r10 = at('run', 10000), r21 = at('run', 21097);
   if (r10) { // umbral ≈ ritmo sostenible 1 h: se resuelve con su exponente personal
     const D60 = 10000 * Math.pow(3600 / r10.secs, 1 / r10.k);
-    out.run = { k: r10.k, learned: r10.learned, r5: r5?.secs ?? null, r10: r10.secs, r21: r21?.secs ?? null, threshold: 3600 / D60 * 1000 };
+    out.run = { k: r10.k, learned: r10.learned, anchored: r10.anchored, from: r10.from, r5: r5?.secs ?? null, r10: r10.secs, r21: r21?.secs ?? null, threshold: 3600 / D60 * 1000 };
   }
   const b40 = at('bike', 40000); if (b40) out.bike = { kmh: 40000 / b40.secs * 3.6, t40: b40.secs };
   const s15 = at('swim', 1500), s4 = at('swim', 400); if (s15) out.swim = { per100: s15.secs / 15, css: s4 && s15 ? (1500 - 400) / (s15.secs - s4.secs) : null };
@@ -184,7 +187,7 @@ export function twin({ acts, well, sessions }, perf, now, opts = {}) {
   const extra = perf.map((p) => { const x = S.get(addDays(p.date, -1)), m = moon(p.date), w = byId.get(String(p.id))?.weather;
     return { score: p.score, flags: { lunaLlena: m.full, lunaNueva: m.nueva, calor: valid(w?.temp) ? w.temp >= 24 : undefined }, vars: { forma: x ? x.fit - x.fat : null, luna: m.illum * 100, temp: valid(w?.temp) ? w.temp : null, humedad: valid(w?.humidity) ? w.humidity : null } }; });
   return { hasData, load: L, banister: B, today: today ? { fit: today.fit, fat: today.fat, form: today.fit - today.fat } : null, series, planned, peak,
-    perfNow: perfAt(now), perfAt, recent, cross: valid(cross) && cross > 0 ? cross : null, responses: responses(acts, well), phys: physiology(acts, well, now), paces: paces(acts, now), extraItems: extra, moonToday: moon(now) };
+    perfNow: perfAt(now), perfAt, recent, cross: valid(cross) && cross > 0 ? cross : null, responses: responses(acts, well), phys: physiology(acts, well, now), paces: paces(acts, now, opts.gm), extraItems: extra, moonToday: moon(now) };
 }
 
 // Mismo análisis que Conoce (mediana por encima/debajo, o con/sin) para los factores extra.
