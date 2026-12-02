@@ -2,7 +2,7 @@ name: Sincronizar Garmin
 # Cada hora descarga Garmin Connect de cada deportista conectado y lo sube a Supabase.
 on:
   schedule:
-    - cron: '23 * * * *'
+    - cron: '17 * * * *'
   workflow_dispatch:
 concurrency: { group: garmin, cancel-in-progress: false }
 jobs:
