@@ -151,6 +151,7 @@ async function render() {
   if (v === 'home') body = await viewTeam();
   else if (v === 'athlete') body = S.aid ? await viewAthlete() : `<header class="top"><h1>Hola</h1></header><p class="muted pad">Tu entrenador aún no ha creado tu ficha con este email (${esc(me.email)}). Pídele que te añada.</p>`;
   else if (v === 'calendar') body = await viewCalendar();
+  else if (v === 'patterns') body = await viewPatterns();
   else if (v === 'profile') body = S.uid ? await viewUser(S.uid) : viewProfile();
   app().innerHTML = `<main class="screen">${body}</main>${tabs()}`;
   bind();
@@ -180,7 +181,7 @@ async function viewTeam() {
     ${p.onboarded ? `<p class="muted q-sum">${esc([GOALS[p.goal]?.name, LEVELS[p.level]?.[0], p.sex, p.birth_year ? `${new Date().getFullYear() - p.birth_year} años` : null, p.height_cm ? `${p.height_cm} cm` : null, p.weight_kg ? `${p.weight_kg} kg` : null, p.training_days?.length ? `entrena ${daysTxt(p.training_days)}` : p.days_per_week ? `${p.days_per_week} días/semana` : null].filter(Boolean).join(', '))}</p>` : '<p class="muted">Aún no ha rellenado el cuestionario.</p>'}
     <label>Objetivo<select id="goal-${p.id}">${goalOptions(p.goal ?? 'aena_h')}</select></label><div class="row"><button class="btn primary" data-act="approve" data-uid="${p.id}">Aprobar</button><button class="btn danger-t" data-act="reject" data-uid="${p.id}">Rechazar</button><button class="btn danger-t" data-act="delAccount" data-uid="${p.id}" data-name="${esc(p.email)}">Eliminar</button></div></div>`).join('')}</section>` : '';
   const rejs = rej.length ? `<details class="pad rej"><summary>Accesos rechazados (${rej.length})</summary><ul class="ctl">${rej.map((p) => `<li><div><b>${esc(p.name || p.email)}</b><small>${esc(p.email)}</small></div><div></div><button class="btn danger-t" data-act="delAccount" data-uid="${p.id}" data-name="${esc(p.email)}">Eliminar</button></li>`).join('')}</ul></details>` : '';
-  const cards = await Promise.all(athletes.map(async (a) => {
+  const cards = await Promise.all(athletes.map(async (a) => [a, await (async () => {
     const [tests, controls, sessions, well, acts] = await Promise.all([db.tests(a.id), db.controls(a.id), db.sessions(a.id, now, to), db.wellness(a.id, addDays(now, -10)), db.garminActivities(a.id, addDays(now, -63))]);
     const sm = summary(tests, controls, now, a.exam_date), next = sessions.find((s) => s.status === 'planned');
     const r = readiness(well, now), w = weekly(acts, now), G = goalOf(a), E = G.kind === 'endurance' ? endurance(a.goal, acts, now, a.exam_date) : null;
@@ -189,9 +190,16 @@ async function viewTeam() {
      ${E ? '' : `<div class="mini-bars">${sm.rows.map((r) => `<i class="t-${tone(r.l?.nota)}" style="height:${r.l?.nota != null ? Math.max(8, (Math.min(10, r.l.nota) - 4) / 6 * 100) : 8}%" title="${esc(r.t.name)}"></i>`).join('')}</div>`}
      ${r || w.base ? `<p class="a-state">${r ? `<span class="r-dot v-${r.verdict}"></span>${esc(r.text)}${r.stale ? ` (${dShort(r.date)})` : ''}` : ''}${w.base ? `<span class="muted">${r ? '' : ''}${Math.round(w.current.minutes)} min esta semana (${paceVs(w)} % de lo habitual a estas alturas)</span>` : ''}</p>` : ''}
      <p class="muted">${E ? esc(E.conclusions[0]?.text ?? 'Sin datos del reloj todavía') : sm.weakest ? `Prioridad: ${esc(sm.weakest.t.name)} (${n1(sm.weakest.l.nota)}), último control` : 'Sin controles todavía'}${next ? `, Próxima: ${esc(next.name)} (${dShort(next.date)})` : ''}</p>${a.user_id ? '' : '<p class="tag">Aún no ha entrado</p>'}</button>`;
-  }));
+  })()]));
+  const team = cards.filter(([a]) => !a.study).map(([, h]) => h), study = cards.filter(([a]) => a.study).map(([, h]) => h);
+  const link = new URL('estudio.html', location.href).href;
   return reqs + rejs + `<header class="top"><h1>Equipo</h1>${modeSwitch()}<button class="icon-btn" data-act="newAthlete" aria-label="Añadir deportista">${icon('plus')}</button></header>
-  <section class="list">${cards.join('') || '<p class="muted pad">Añade tu primer deportista con el botón +. Puedes añadirte a ti mismo con tu email.</p>'}</section>`;
+  <section class="list">${team.join('') || '<p class="muted pad">Añade tu primer deportista con el botón +. Puedes añadirte a ti mismo con tu email.</p>'}</section>
+  <h2 class="sec">Estudio <span class="coach-only">solo tú lo ves</span></h2>
+  <section class="card study-box"><p class="muted">Enlace de inscripción: nombre, apellidos, objetivo y fecha, y después enlazan su Garmin. No tienen acceso a la app; tú ves sus actividades y lo que aprende el algoritmo.</p>
+   <div class="row c-act"><input class="grow" readonly value="${esc(link)}" aria-label="Enlace de inscripción" id="study-link"><button class="btn" data-act="copyStudy">Copiar</button></div>
+   <div class="row c-act"><button class="btn primary" data-act="openPatterns">Patrones comunes (${athletes.length} deportistas)</button></div></section>
+  <section class="list">${study.join('') || '<p class="muted pad">Aún no se ha inscrito nadie con el enlace.</p>'}</section>`;
 }
 
 // ── Ficha de un deportista: la misma para el entrenador y para el propio deportista ──
@@ -686,6 +694,32 @@ async function viewUser(aid) {
    ${a.user_id ? '<p class="foot">«Ficha y cuenta» también borra su acceso: si vuelve a entrar, tendrá que pedir permiso de nuevo.</p>' : ''}</section>`;
 }
 
+
+// ── Patrones comunes entre deportistas (solo entrenador): lo que se repite en varios y la ficha de aprendizaje de cada uno ──
+async function viewPatterns() {
+  const list = athletes.filter((a) => a.user_id !== me.id || true), rows = [];
+  for (const a of list) { try { rows.push({ a, D: await athleteData(a) }); } catch (e) { console.warn(a.name, e); } }
+  const withData = rows.filter((r) => r.D.acts.length);
+  const factor = new Map();
+  for (const { a, D } of withData) for (const f of D.learn?.list ?? []) { if (f.delta == null) continue; const x = factor.get(f.key) ?? { label: f.label, kind: f.kind, items: [] }; x.items.push({ name: a.name, delta: f.delta, conf: f.conf, odd: f.odd }); factor.set(f.key, x); }
+  const common = [...factor.values()].filter((x) => x.items.length >= 2).map((x) => { const pos = x.items.filter((i) => i.delta > 0).length, neg = x.items.length - pos, med = x.items.map((i) => i.delta).sort((p, q) => p - q)[x.items.length >> 1];
+    return { ...x, agree: Math.max(pos, neg), dir: pos >= neg ? 1 : -1, med }; }).sort((p, q) => q.agree / q.items.length - p.agree / p.items.length || q.items.length - p.items.length);
+  const resp = new Map();
+  for (const { a, D } of withData) for (const r of D.twin?.responses ?? []) { if (r.hrv == null) continue; const x = resp.get(r.kind) ?? []; x.push({ name: a.name, hrv: r.hrv, back: r.back }); resp.set(r.kind, x); }
+  const med = (xs) => { const v = xs.filter(Number.isFinite).sort((p, q) => p - q); return v.length ? v[v.length >> 1] : null; };
+  const tbl = `<table class="bt st"><thead><tr><th>Deportista</th><th>Objetivo</th><th>Actividades</th><th>Medidas</th><th>Modelo de forma</th><th>VO2máx</th><th>Umbral</th><th>Forma hoy</th></tr></thead><tbody>${rows.map(({ a, D }) => { const T = D.twin, B = T?.banister;
+    return `<tr><td><button class="link" data-open="${a.id}"><b>${esc(a.name)}</b></button>${a.study ? '<small>estudio</small>' : ''}</td><td>${esc(a.exam_name || goalOf(a).name)}${a.exam_date ? `<small>${dShort(a.exam_date)}</small>` : ''}</td><td>${D.acts.length}</td><td>${D.learn?.perf?.length ?? 0}</td>
+      <td>${B ? (B.validated ? `ajustado: ${B.t1}/${B.t2} d` : 'estándar') : '—'}</td><td>${D.gm?.vo2 ? n1(D.gm.vo2.value) : '—'}</td><td>${D.gm?.lt ? paceKm(D.gm.lt.pace) : T?.paces?.run ? paceKm(T.paces.run.threshold) : '—'}</td><td>${T?.today ? `${T.today.form > 0 ? '+' : ''}${Math.round(T.today.form)}` : '—'}</td></tr>`; }).join('')}</tbody></table>`;
+  return `<header class="top"><button class="icon-btn" data-nav="home" aria-label="Volver">${icon('back')}</button><h1>Patrones comunes</h1></header>
+  <section class="block"><h2 class="sec">Cada deportista</h2>${tbl}<p class="foot">«Medidas»: sesiones con las que aprende (series, controles, carreras y rodajes con pulso). «Modelo de forma ajustado» solo cuando acierta mejor que suponer su media.</p></section>
+  <section class="block"><h2 class="sec">Lo que se repite en varios</h2>
+   ${common.length ? `<ul class="fx">${common.slice(0, 14).map((x) => `<li><span class="fx-b ${x.dir > 0 ? 'ok' : 'no'}">${x.agree} de ${x.items.length}</span><div><b>${esc(x.label)}</b><p>${x.kind === 'flag' ? (x.dir > 0 ? 'Les ayuda' : 'Les penaliza') : x.dir > 0 ? 'Más alto, mejor' : 'Más alto, peor'} en ${x.agree} de ${x.items.length} deportistas; efecto mediano ${n1(Math.abs(x.med))} %.</p><small>${esc(x.items.map((i) => `${i.name.split(' ')[0]} ${i.delta > 0 ? '+' : '−'}${n1(Math.abs(i.delta))} % (${i.conf.toLowerCase()})`).join(', '))}</small></div></li>`).join('')}</ul>`
+     : '<p class="muted">Aún no hay factores medidos en al menos dos deportistas.</p>'}
+   <p class="foot">Un patrón común pesa más cuando coincide en muchos deportistas y cada uno lo tiene como «patrón», no como «indicio». Con pocos deportistas, tómalo como hipótesis.</p></section>
+  <section class="block"><h2 class="sec">Cómo responde el cuerpo a cada tipo de sesión</h2>
+   ${resp.size ? `<table class="bt st"><thead><tr><th>Tipo</th><th>VFC al día siguiente (mediana)</th><th>Días hasta recuperar</th><th>Deportistas</th></tr></thead><tbody>${[...resp].map(([k, xs]) => `<tr><td><b>${esc(cap(k))}</b></td><td>${pct(med(xs.map((x) => x.hrv)))}</td><td>${med(xs.map((x) => x.back)) != null ? n1(med(xs.map((x) => x.back)), 0) : '—'}</td><td>${xs.length}<small>${esc(xs.map((x) => x.name.split(' ')[0]).join(', '))}</small></td></tr>`).join('')}</tbody></table>` : '<p class="muted">Aún sin datos de VFC suficientes.</p>'}</section>`;
+}
+
 async function stravaBox() {
   const self = athletes.find((a) => a.user_id === me.id), st = $('#strava-st'), act = $('#strava-act'); if (!self || !st) return;
   try {
@@ -905,6 +939,8 @@ const ACTIONS = {
     await db.updateAthlete(aid, { learning_only: !!$('#f-lonly')?.checked, exam_name: $('#f-exam').value.trim() || null, exam_date: $('#f-date').value || null, exam_date_confirmed: $('#f-conf').checked }); toast('Guardado'); await refresh(); },
   async addTest({ aid }) { const tests = await db.tests(aid); await db.saveTest({ athlete_id: aid, key: 'prueba' + (tests.length + 1), name: 'Nueva prueba', unit: 'reps', at5: 0, at10: 10, protocol: '', sort: tests.length }); await render(); },
   async delTest({ id }) { if (!(await ask('Borrar prueba', 'Sus controles dejarán de contar.', { ok: 'Borrar', danger: true }))) return; await db.deleteTest(id); await render(); },
+  async copyStudy() { const i = $('#study-link'); try { await navigator.clipboard.writeText(i.value); toast('Enlace copiado'); } catch { i.select(); toast('Selecciona y copia el enlace'); } },
+  async openPatterns() { S.view = 'patterns'; await render(); scrollTo(0, 0); },
   async openUser({ aid }) { S.uid = aid; await render(); scrollTo(0, 0); },
   async closeUser() { S.uid = null; await render(); },
   async openAthleteFromUser({ aid }) { S.uid = null; S.view = 'athlete'; S.aid = aid; await render(); scrollTo(0, 0); },

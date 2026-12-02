@@ -11,3 +11,6 @@ verify_jwt = false
 
 [functions.tick]
 verify_jwt = false
+
+[functions.estudio]
+verify_jwt = false

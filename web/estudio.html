@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Sensei · Estudio de entrenamiento</title>
+<meta name="theme-color" content="#000000">
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="style.css">
+<style>
+html,body{background:#000;color:#F4F4F5;margin:0}
+.st{max-width:480px;margin:0 auto;padding:32px 20px 48px;display:grid;gap:18px}
+.st h1{font-size:26px;margin:0}.st .lead{color:var(--text-2);margin:0;line-height:1.5}
+.st form{display:grid;gap:12px}.st label{display:grid;gap:6px;font-size:14px;color:var(--text-2)}
+.st input[type=text],.st input[type=email],.st input[type=password]{font:inherit;font-size:16px;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--text)}
+.st .check{display:flex;gap:10px;align-items:flex-start;font-size:13.5px;line-height:1.45}
+.st .check input{margin-top:3px;width:18px;height:18px}
+.st .hp{position:absolute;left:-9999px}
+.st .err{color:var(--stop);min-height:1.2em;margin:0}
+.st .steps{display:flex;gap:6px}.st .steps i{flex:1;height:4px;border-radius:2px;background:var(--surface-3)}.st .steps i.on{background:var(--accent)}
+.st .ok-big{font-size:20px;font-weight:600;color:var(--go)}
+.st .fine{font-size:12.5px;color:var(--text-3);line-height:1.5}
+</style>
+</head>
+<body>
+<main class="st" id="st" aria-live="polite"></main>
+<script type="module" src="estudio.js"></script>
+</body>
+</html>
