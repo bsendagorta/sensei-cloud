@@ -566,7 +566,7 @@ function progression(a, D) {
     const capRate = Math.sign(rate) * Math.min(Math.abs(rate), Math.abs(pr.abs ?? (pr.rel ?? 0) * v) * 2.5); // nunca más de 2,5 veces la referencia
     const exp = v + capRate * weeks * (personal != null && Math.sign(personal) !== Math.sign(pr.abs ?? pr.rel ?? 1) ? 0.5 : 1);
     const opt = v + Math.max(Math.abs(capRate), Math.abs(prior)) * Math.sign(pr.abs ?? pr.rel ?? 1) * weeks * 1.3;
-    const fmtV = (x) => fmtValue(testOf(t.id) ?? { unit: t.unit }, x);
+    const fmtV = (x) => (t.id === 'endurance' ? `${Math.floor(x / 60)}:${(x % 60).toFixed(1).padStart(4, '0').replace('.', ',')}` : t.unit === 's' ? `${x.toFixed(2).replace('.', ',')} s` : `${Math.round(x * 10) / 10} ${t.unit}`.replace('.', ','));
     return { prueba: t.name, hoy: fmtV(v), nota_hoy: Math.round(grade(t, v) * 10) / 10, esperado: fmtV(exp), nota_esperada: Math.round(grade(t, exp) * 10) / 10,
       rango: `${fmtV(v)} (sin mejoras) a ${fmtV(opt)} (optimista)`, nota_rango: [Math.round(grade(t, v) * 10) / 10, Math.round(grade(t, opt) * 10) / 10],
       fuente: src ? `${src}, combinada con la referencia orientativa (${pr.label})` : `sin tendencia propia: referencia orientativa (${pr.label}) ajustada a lo que entrena esta cualidad`,
