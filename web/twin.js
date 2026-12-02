@@ -228,3 +228,19 @@ export function garminMetrics(rows) {
   const body = latest('body'); const wl = body?.dateWeightList?.[0]; if (wl && valid(wl.weight)) out.weight = { kg: wl.weight / 1000, date: wl.calendarDate };
   return out;
 }
+
+// ── Historia completa de forma, para detectar picos (deportistas del estudio) ──
+export function formHistory(acts, well, female, t1 = 42, t2 = 7) {
+  const ds = acts.map((a) => a.date).filter(Boolean).sort(); if (!ds.length) return { series: [], peaks: [] };
+  const from = ds[0], to = ds[ds.length - 1] > todayStr() ? ds[ds.length - 1] : todayStr();
+  const L = loadSeries(acts, well, female, from, to), S = filter(L.byDay, from, to, t1, t2), series = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) { const x = S.get(d); series.push({ date: d, fit: x.fit, fat: x.fat, form: x.fit - x.fat, load: L.byDay.get(d) ?? 0 }); }
+  // Picos de forma: máximos locales de fitness (lo construido) con ventana de ±21 días, por encima de su mediana.
+  const fits = series.map((x) => x.fit), medFit = median(fits) ?? 0, peaks = [];
+  for (let i = 21; i < series.length - 1; i++) {
+    const w = series.slice(Math.max(0, i - 21), Math.min(series.length, i + 22)), x = series[i];
+    if (x.fit > medFit && x.fit >= Math.max(...w.map((y) => y.fit)) && (!peaks.length || days(peaks[peaks.length - 1].date, x.date) > 28)) peaks.push(x);
+  }
+  return { series, peaks, from, to };
+}
+const todayStr = () => new Date().toISOString().slice(0, 10);

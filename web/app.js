@@ -1,7 +1,7 @@
 import { connect } from './data.js';
 import { TEMPLATES, SESSION_TYPES, nota, fmtValue, parseValue, days, addDays, monday, todayISO, level, gapText, summary, validateSession, lowerIsBetter, backtest, readiness, weekly, GOALS, goalOf, endurance, hms, paceTxt, SPORT, runChecks } from './core.js';
 import { conoceReady, conoceModel, learning } from './engine.js';
-import { twin, extraFactors, kindOf, garminMetrics } from './twin.js';
+import { twin, extraFactors, kindOf, garminMetrics, formHistory, moon } from './twin.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -294,6 +294,7 @@ async function viewAthlete() {
   const now = todayISO();
   const head = `<header class="top">${coach ? `<button class="icon-btn" data-nav="home" aria-label="Volver al equipo">${icon('back')}</button>` : ''}<div class="grow"><h1>${esc(own ? 'Hoy' : a.name)}</h1><small class="muted">${esc(cap(dLong(now)))}, ${esc(a.exam_name || G.name)}</small></div>${own ? modeSwitch() : ''}</header>
   <div class="seg">${subs.map(([k, l]) => `<button data-sub="${k}" aria-selected="${S.sub === k}">${l}</button>`).join('')}</div>`;
+  if (a.study && coach) return await studyView(a);
   if (S.sub === 'cal') return head + (await calendarFor([a], canEdit));
   if (S.sub === 'ctl') return head + (await controlsFor(a));
   if (S.sub === 'tests' && coach) return head + (await testsFor(a));
@@ -694,6 +695,79 @@ async function viewUser(aid) {
    ${a.user_id ? '<p class="foot">«Ficha y cuenta» también borra su acceso: si vuelve a entrar, tendrá que pedir permiso de nuevo.</p>' : ''}</section>`;
 }
 
+
+
+// ── Deportista del estudio: solo lo que aprende el algoritmo (sin planificación, calendario ni controles) ──
+const medianOf = (xs) => { const v = xs.filter(Number.isFinite).sort((p, q) => p - q); return v.length ? (v.length % 2 ? v[v.length >> 1] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2) : null; };
+function lineSvg(series, { h = 150, cls = ['l1', 'l2', 'l3'], marks = [], zero = false, labels = [] } = {}) {
+  const all = series.flat().filter((p) => Number.isFinite(p.y)); if (all.length < 2) return '<p class="muted">Aún no hay datos suficientes.</p>';
+  const W = 640, P = 28, xs = all.map((p) => Date.parse(p.x + 'T12:00:00Z')), x0 = Math.min(...xs), x1 = Math.max(...xs), ys = all.map((p) => p.y);
+  let y0 = Math.min(...ys, zero ? 0 : Infinity), y1 = Math.max(...ys, zero ? 0 : -Infinity); if (y0 === y1) { y0 -= 1; y1 += 1; } const pad = (y1 - y0) * 0.08; y0 -= pad; y1 += pad;
+  const X = (d) => P + ((Date.parse(d + 'T12:00:00Z') - x0) / (x1 - x0 || 1)) * (W - 2 * P), Y = (v) => 8 + (1 - (v - y0) / (y1 - y0)) * (h - 26);
+  const path = (pts) => pts.filter((p) => Number.isFinite(p.y)).map((p, i) => `${i ? 'L' : 'M'}${X(p.x).toFixed(1)},${Y(p.y).toFixed(1)}`).join('');
+  const fmtY = (v) => Math.abs(y1 - y0) < 10 ? n1(v) : Math.round(v);
+  return `<svg class="sv" viewBox="0 0 ${W} ${h}" role="img">${zero && y0 < 0 && y1 > 0 ? `<line class="sv-zero" x1="${P}" x2="${W - P}" y1="${Y(0)}" y2="${Y(0)}"/>` : ''}
+    ${series.map((pts, i) => `<path class="sv-${cls[i]}" d="${path(pts)}"/>`).join('')}
+    ${marks.map((m) => `<g><circle class="sv-mark" cx="${X(m.x)}" cy="${Y(m.y)}" r="4"/>${m.t ? `<text class="sv-t" x="${X(m.x)}" y="${Y(m.y) - 8}" text-anchor="middle">${esc(m.t)}</text>` : ''}</g>`).join('')}
+    <text class="sv-t" x="${P}" y="${h - 4}">${dShort(new Date(x0).toISOString().slice(0, 10))}</text><text class="sv-t" x="${W - P}" y="${h - 4}" text-anchor="end">${dShort(new Date(x1).toISOString().slice(0, 10))}</text>
+    <text class="sv-t" x="2" y="14">${fmtY(y1)}</text><text class="sv-t" x="2" y="${h - 18}">${fmtY(y0)}</text></svg>${labels.length ? `<p class="tw-key">${labels.map((l, i) => `<span class="k-${cls[i]}"></span>${esc(l)}`).join(' ')}</p>` : ''}`;
+}
+function barsSvg(items, { h = 120, fmt = (v) => n1(v) } = {}) {
+  if (!items.length) return '<p class="muted">Aún no hay datos.</p>';
+  const W = 640, P = 4, max = Math.max(...items.map((i) => Math.abs(i.v ?? 0)), 1e-9), bw = (W - 2 * P) / items.length;
+  return `<svg class="sv" viewBox="0 0 ${W} ${h + 30}" role="img">${items.map((it, i) => { const v = it.v ?? 0, bh = Math.abs(v) / max * (h - 18);
+    return `<g><rect class="sv-bar ${it.cls ?? ''}" x="${(P + i * bw + bw * 0.15).toFixed(1)}" width="${(bw * 0.7).toFixed(1)}" y="${(h - bh).toFixed(1)}" height="${Math.max(1, bh).toFixed(1)}"><title>${esc(it.l)}: ${esc(it.v == null ? '—' : fmt(it.v))}${it.n != null ? ` (${it.n})` : ''}</title></rect>
+      <text class="sv-t" x="${(P + i * bw + bw / 2).toFixed(1)}" y="${h + 14}" text-anchor="middle">${esc(it.l)}</text>${it.v != null && items.length <= 12 ? `<text class="sv-t" x="${(P + i * bw + bw / 2).toFixed(1)}" y="${(h - bh - 4).toFixed(1)}" text-anchor="middle">${esc(fmt(it.v))}</text>` : ''}${it.n != null && items.length <= 12 ? `<text class="sv-t dim" x="${(P + i * bw + bw / 2).toFixed(1)}" y="${h + 27}" text-anchor="middle">n=${it.n}</text>` : ''}</g>`; }).join('')}</svg>`;
+}
+async function studyView(a) {
+  const D = await athleteData(a), now = D.now, acts = D.acts, perf = D.learn?.perf ?? [], T = D.twin, GM = D.gm ?? {};
+  const head = `<header class="top"><button class="icon-btn" data-nav="home" aria-label="Volver al equipo">${icon('back')}</button><div class="grow"><h1>${esc(a.name)}</h1><small class="muted">Estudio, ${esc(a.exam_name || goalOf(a).name)}${a.exam_date ? `, ${dShort(a.exam_date)} (${days(now, a.exam_date)} días)` : ''}</small></div></header>`;
+  if (!acts.length) return head + `<section class="block"><p class="muted">Aún no hay datos de su Garmin. En cuanto se enlace y termine la primera sincronización, aquí aparecerá lo que aprende el algoritmo.</p></section>`;
+  const first = acts[0].date, wellDays = D.well.length;
+  const cover = `<section class="block"><div class="stats"><div><b class="mid">${acts.length}</b><span>actividades desde ${dShort(first)} ${first.slice(0, 4)}</span></div><div><b class="mid">${wellDays}</b><span>días de sueño, VFC y pulso</span></div><div><b class="mid">${perf.length}</b><span>sesiones medidas para aprender</span></div><div><b class="mid">${T?.banister?.validated ? 'Sí' : 'Aún no'}</b><span>modelo de forma validado</span></div></div></section>`;
+  // Picos de forma y si coinciden con sus mejores rendimientos
+  const H = formHistory(acts, D.well, a.sex === 'mujer', T?.banister?.t1 ?? 42, T?.banister?.t2 ?? 7), last = H.series.filter((x) => days(x.date, now) <= 540);
+  const pmap = new Map(H.series.map((x) => [x.date, x]));
+  const withForm = perf.map((p) => ({ ...p, f: pmap.get(addDays(p.date, -1)) })).filter((p) => p.f && p.f.fit > 0), q = [...withForm].sort((x, y) => y.score - x.score), topN = Math.max(1, Math.round(q.length / 4));
+  const bestForm = medianOf(q.slice(0, topN).map((p) => p.f.form / p.f.fit)), restForm = medianOf(q.slice(topN).map((p) => p.f.form / p.f.fit));
+  const peaksHtml = H.peaks.slice(-6).reverse().map((pk) => { const near = perf.filter((p) => Math.abs(days(pk.date, p.date)) <= 14), best = near.sort((x, y) => y.score - x.score)[0];
+    return `<li><span>${dShort(pk.date)} ${pk.date.slice(0, 4)}</span><b>fitness ${Math.round(pk.fit)}</b><em>${best ? `mejor sesión cerca: ${pct(best.score - 1, 1)} sobre su nivel (${dShort(best.date)})` : 'sin sesiones medidas cerca'}</em></li>`; }).join('');
+  const forma = `<section class="block"><h2 class="sec">Picos de forma</h2>${lineSvg([last.map((x) => ({ x: x.date, y: x.fit })), last.map((x) => ({ x: x.date, y: x.fat })), last.map((x) => ({ x: x.date, y: x.form }))], { h: 180, zero: true, marks: H.peaks.filter((p) => days(p.date, now) <= 540).map((p) => ({ x: p.date, y: p.fit, t: '▲' })), labels: ['Fitness', 'Fatiga', 'Forma'] })}
+    ${peaksHtml ? `<ul class="tw-rec">${peaksHtml}</ul>` : '<p class="muted">Aún sin picos claros.</p>'}
+    ${withForm.length >= 8 ? `<p class="concl-line"><span class="dot good"></span>Sus mejores sesiones (el 25 % mejor) llegan con una forma de ${pct(bestForm ?? NaN)} del fitness, frente a ${pct(restForm ?? NaN)} en el resto (${withForm.length} sesiones). ${bestForm > restForm ? 'Rinde mejor fresco: conviene descargar antes de las pruebas.' : 'Rinde bien incluso con fatiga acumulada.'}</p>` : `<p class="foot">Con ${withForm.length} sesiones medidas aún no se puede saber con qué nivel de frescura rinde mejor (hacen falta 8).</p>`}
+    ${T?.peak ? `<p class="concl-line"><span class="dot"></span>Próximo pico previsto (3 semanas): ${dLong(T.peak.date)}.</p>` : ''}</section>`;
+  // Frecuencia cardiaca y VFC
+  const W = D.well.map((w) => w.data ?? w), wk = (key) => { const m = new Map(); for (const w of W) { if (!Number.isFinite(w[key]) || days(w.date, now) > 365) continue; const k = monday(w.date); (m.get(k) ?? m.set(k, []).get(k)).push(w[key]); } return [...m].sort().map(([x, v]) => ({ x, y: medianOf(v) })); };
+  const effPts = acts.filter((x) => /run/.test(x.type ?? '') && Number.isFinite(x.hr) && x.hr > 90 && x.distance >= 3000 && x.minutes >= 15 && days(x.date, now) <= 365).map((x) => ({ x: x.date, y: x.distance / x.minutes / x.hr * 100 }));
+  const P = T?.phys ?? {};
+  const fc = `<section class="block"><h2 class="sec">Frecuencia cardiaca y VFC</h2>
+    <h3 class="sub">Pulso en reposo y VFC nocturna (mediana semanal, último año)</h3>${lineSvg([wk('restingHeartRate'), wk('hrvNight')], { labels: ['Pulso en reposo (ppm)', 'VFC (ms)'] })}
+    <h3 class="sub">Eficiencia aeróbica en carrera (metros por minuto ÷ pulso × 100)</h3>${lineSvg([effPts], { cls: ['l3'] })}
+    <dl class="sb-more tw-dl">${Number.isFinite(P.hrMax) ? `<div><dt>FC máxima observada</dt><dd>${Math.round(P.hrMax)} ppm</dd></div>` : ''}${GM.lt ? `<div><dt>Umbral láctico (Garmin)</dt><dd>${paceKm(GM.lt.pace)}${GM.lt.hr ? ` a ${GM.lt.hr} ppm` : ''}</dd></div>` : ''}
+      <div><dt>Tendencia de la eficiencia</dt><dd>${P.eff?.trend && Math.abs(P.eff.trend.t) >= 2 ? `${pct((P.eff.trend.b * 30) / P.eff.trend.my, 1)} al mes (clara)` : 'sin cambio demostrado'}</dd></div>
+      ${GM.vo2 ? `<div><dt>VO2máx (Garmin)</dt><dd>${n1(GM.vo2.value)}${GM.vo2.before ? ` (${GM.vo2.value >= GM.vo2.before.value ? '+' : ''}${n1(GM.vo2.value - GM.vo2.before.value)} en 3 meses)` : ''}</dd></div>` : ''}</dl>
+    ${GM.vo2?.series?.length > 2 ? `<h3 class="sub">VO2máx</h3>${lineSvg([GM.vo2.series.map(([x, y]) => ({ x, y }))], { cls: ['l1'], h: 120 })}` : ''}</section>`;
+  // Entrenamientos realizados
+  const weeks = []; for (let i = 51; i >= 0; i--) { const m0 = addDays(monday(now), -7 * i), xs = acts.filter((x) => x.date >= m0 && x.date < addDays(m0, 7)); weeks.push({ l: i % 4 === 0 ? dShort(m0) : '', v: xs.reduce((s2, x) => s2 + (x.minutes ?? 0), 0) / 60 }); }
+  const kinds = new Map(); for (const x of acts.filter((x) => days(x.date, now) <= 365)) { const k = kindOf(x.type); const r = kinds.get(k) ?? { n: 0, h: 0, km: 0 }; r.n++; r.h += (x.minutes ?? 0) / 60; r.km += (x.distance ?? 0) / 1000; kinds.set(k, r); }
+  const train = `<section class="block"><h2 class="sec">Entrenamientos realizados</h2><h3 class="sub">Horas por semana (último año)</h3>${barsSvg(weeks, { fmt: (v) => n1(v, 1) + ' h' })}
+    <table class="bt st"><thead><tr><th>Tipo</th><th>Sesiones</th><th>Horas</th><th>Km</th></tr></thead><tbody>${[...kinds].sort((x, y) => y[1].h - x[1].h).map(([k, r]) => `<tr><td><b>${esc(cap(k))}</b></td><td>${r.n}</td><td>${n1(r.h, 0)}</td><td>${r.km >= 1 ? n1(r.km, 0) : '—'}</td></tr>`).join('')}</tbody></table>
+    <h3 class="sub">Últimas actividades</h3><ul class="tw-rec">${acts.slice(-12).reverse().map((x) => `<li><span>${dShort(x.date)}</span><b>${esc(x.name)}</b><em>${[x.minutes ? `${Math.round(x.minutes)} min` : null, x.distance > 0 ? `${n1(x.distance / 1000, 1)} km` : null, x.hr ? `${Math.round(x.hr)} ppm` : null, x.load ? `carga ${Math.round(x.load)}` : null, x.weather?.temp != null ? `${Math.round(x.weather.temp)} °C` : null].filter(Boolean).join(', ')}</em></li>`).join('')}</ul></section>`;
+  // Fechas: día de la semana, hora y mes; fase lunar
+  const byKey = (fn, keys, labels) => keys.map((k, i) => { const xs = perf.filter((p) => fn(p) === k).map((p) => p.score); return { l: labels[i], v: xs.length ? (medianOf(xs) - 1) * 100 : null, n: xs.length, cls: xs.length && medianOf(xs) >= 1 ? 'pos' : 'neg' }; });
+  const actOf = new Map(acts.map((x) => [String(x.id), x]));
+  const wd = byKey((p) => ((new Date(p.date + 'T12:00:00Z').getUTCDay() + 6) % 7), [0, 1, 2, 3, 4, 5, 6], ['L', 'M', 'X', 'J', 'V', 'S', 'D']);
+  const hr = byKey((p) => { const t = actOf.get(String(p.id))?.time; const h = t ? Number(t.slice(0, 2)) : null; return h == null ? null : h < 12 ? 0 : h < 17 ? 1 : 2; }, [0, 1, 2], ['Mañana', 'Tarde', 'Noche']);
+  const PH = ['Nueva', 'Creciente', 'C. creciente', 'Gibosa cr.', 'Llena', 'Gibosa mg.', 'C. menguante', 'Menguante'];
+  const ph = byKey((p) => Math.floor(((moon(p.date).age / 29.530588853) * 8 + 0.5) % 8), [0, 1, 2, 3, 4, 5, 6, 7], PH);
+  const enough = perf.length >= 12;
+  const fechas = `<section class="block"><h2 class="sec">Fechas, horas y fase lunar</h2><p class="foot">Rendimiento de sus sesiones medidas frente a su propio nivel (0 % = su nivel). Las barras con pocas sesiones (n) son poco fiables.${enough ? '' : ` Con ${perf.length} sesiones aún es pronto para sacar conclusiones.`}</p>
+    <h3 class="sub">Por día de la semana</h3>${barsSvg(wd, { fmt: (v) => `${v > 0 ? '+' : ''}${n1(v, 1)} %` })}
+    <h3 class="sub">Por hora del día</h3>${barsSvg(hr, { fmt: (v) => `${v > 0 ? '+' : ''}${n1(v, 1)} %` })}
+    <h3 class="sub">Por fase lunar</h3>${barsSvg(ph, { fmt: (v) => `${v > 0 ? '+' : ''}${n1(v, 1)} %` })}
+    <p class="foot">La fase lunar se mide como cualquier otro factor: no hay evidencia general de que influya, así que solo contará si sale clara y repetida en sus datos. Hoy: ${esc(moon(now).name)}.</p></section>`;
+  return head + cover + forma + fc + train + fechas + twinView(a, D, true).replace(/<section class="block"><h2 class="sec">Gemelo digital: forma y fatiga[\s\S]*?<\/section>/, '') + learnView(D, true);
+}
 
 // ── Patrones comunes entre deportistas (solo entrenador): lo que se repite en varios y la ficha de aprendizaje de cada uno ──
 async function viewPatterns() {
