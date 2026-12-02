@@ -462,3 +462,4 @@ dialog{background:var(--surface);border:0}
 .mid.ok{color:var(--go)}.mid.warn{color:var(--warn)}.mid.no{color:var(--stop)}
 .sb-head span{text-align:left}.sb-head span:last-child{text-align:right}
 @media (max-width:620px){.only-wide{display:none}}
+.err{color:var(--stop);font-size:14px;line-height:1.5}

@@ -770,8 +770,9 @@ const ACTIONS = {
       toast(`${sel.length} sesiones añadidas al calendario`);
     }, `<button type="button" class="btn claude" id="pw-go">Generar propuesta</button>`);
     d.querySelector('[type=submit]').textContent = 'Añadir al calendario';
-    d.querySelector('#pw-go').onclick = () => guard(async () => {
-      const out = d.querySelector('#pw-out'); out.innerHTML = '<p class="muted">Preparando la propuesta… (puede tardar medio minuto)</p>';
+    d.querySelector('#pw-go').onclick = () => { const out = d.querySelector('#pw-out'), btn = d.querySelector('#pw-go'); btn.disabled = true; return guard(async () => {
+      out.innerHTML = '<p class="muted">Preparando la propuesta… (puede tardar medio minuto)</p>';
+      try {
       const D = await athleteData(a);
       const start = d.querySelector('#pw-start').value, end = d.querySelector('#pw-end').value;
       if (!start || !end || end < start) throw Error('Elige una fecha de inicio y otra de fin posterior.');
@@ -779,7 +780,12 @@ const ACTIONS = {
       const r = await db.plan(aid, { start, end, today, context: planContext(a, D) });
       d.plan = r.plan;
       out.innerHTML = `<div class="pw"><p>${esc(r.plan.resumen ?? '')}</p>${r.plan.sesiones.length ? r.plan.sesiones.map((s, i) => `<label class="pw-s"><input type="checkbox" data-pw="${i}" checked><div><b>${cap(new Date(s.date + 'T12:00:00').toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric' }))}, ${esc(s.name)}</b><small>${s.minutes ? s.minutes + ' min, ' : ''}${esc(s.why ?? '')}</small>${(s.blocks ?? []).length ? `<details><summary>Bloques</summary>${s.blocks.map((b) => `<p><b>${esc(b.title ?? '')}</b>${b.rounds > 1 ? `, ${b.rounds} rondas` : ''}: ${esc((b.exercises ?? []).map((x) => [x.name, x.dose, x.rest && 'desc. ' + x.rest].filter(Boolean).join(' ')).join(', '))}</p>`).join('')}</details>` : ''}</div></label>`).join('') : '<p class="muted">Sin sesiones propuestas.</p>'}<p class="foot">Propuesta generada con IA a partir de los datos de Sensei. Revisa antes de añadir: puedes editar cada sesión después en el calendario.</p></div>`;
-    });
+      } catch (e) {
+        const m = String(e.message || e);
+        out.innerHTML = `<p class="err">${esc(/401|x-api-key|authentication/i.test(m) ? 'Sensei no puede hablar con Claude: la clave de Claude guardada en Supabase no es válida. Hay que poner una nueva en Supabase, Edge Functions, Secrets, ANTHROPIC_API_KEY.' : /429|overloaded|529/i.test(m) ? 'Claude está saturado ahora mismo. Prueba de nuevo en un minuto.' : /credit|billing|402/i.test(m) ? 'La cuenta de Claude se ha quedado sin saldo: hay que recargarla en la consola de Anthropic.' : m)}</p>`;
+        throw e;
+      } finally { btn.disabled = false; }
+    }); };
   },
   async signOut() { await db.signOut(); },
   async resetDemo() { db.reset(); location.reload(); },

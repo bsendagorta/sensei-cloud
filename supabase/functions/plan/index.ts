@@ -8,7 +8,8 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
 const URL_ = Deno.env.get('SUPABASE_URL')!;
 const ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-const KEY = Deno.env.get('ANTHROPIC_API_KEY') ?? '';
+// Se limpian espacios, saltos de línea y comillas que a veces se cuelan al pegar la clave.
+const KEY = (Deno.env.get('ANTHROPIC_API_KEY') ?? '').trim().replace(/^["']|["']$/g, '').trim();
 const MODEL = Deno.env.get('PLAN_MODEL') ?? 'claude-sonnet-5-5';
 const admin = createClient(URL_, SERVICE, { auth: { persistSession: false } });
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
