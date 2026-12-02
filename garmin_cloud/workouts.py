@@ -142,6 +142,18 @@ def endurance_steps(b: Builder, kind: str, x: dict) -> list[dict]:
             return st
         return [b.repeat(n, inner)]
     dist = meters(name) or meters(dose)
+    # Ritmo en rango escrito como «a 5:40–6:20 /km»: objetivo de ritmo en el reloj (y no se confunde con la duración).
+    rng = re.search(r"(\d+):(\d{2})\s*[–-]\s*(\d+):(\d{2})\s*/\s*km", dose)
+    if rng:
+        slow, fast = int(rng[3]) * 60 + int(rng[4]), int(rng[1]) * 60 + int(rng[2])
+        lo, hi = sorted([fast, slow])
+        tgt = {"targetType": PACE, "targetValueOne": round(1000 / hi, 4), "targetValueTwo": round(1000 / lo, 4)}
+        t = secs(dose[:rng.start()] + dose[rng.end():])
+        out.append(b.exe(kind, "distance" if dist else "time" if t else "lap", dist or t, desc, tgt))
+        if rest:
+            r = secs(rest)
+            out.append(b.exe("recovery", "time" if r else "lap", r, rest))
+        return out
     t = secs(dose.split("(")[0])
     if dist:
         tgt = pace_target(dist, t) if kind == "interval" and t else None

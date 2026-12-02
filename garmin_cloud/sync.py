@@ -284,9 +284,6 @@ def push_workouts(api, aid: str) -> int:
             pass
         rest("DELETE", f"garmin_trash?id=eq.{t['id']}")
     today = date.today().isoformat()
-    a = (rest("GET", f"athletes?id=eq.{aid}&select=learning_only") or [{}])[0]
-    if a.get("learning_only"):  # solo aprendizaje: nunca se le envía nada
-        return 0
     todo = rest("GET", f"sessions?athlete_id=eq.{aid}&garmin_push=eq.pending&select=id,date,name,type,minutes,distance,blocks,notes,garmin_workout_id&order=date&limit=30") or []
     n = 0
     for s in todo:
