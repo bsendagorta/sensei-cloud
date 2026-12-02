@@ -151,15 +151,15 @@ async function render() {
   if (v === 'home') body = await viewTeam();
   else if (v === 'athlete') body = S.aid ? await viewAthlete() : `<header class="top"><h1>Hola</h1></header><p class="muted pad">Tu entrenador aún no ha creado tu ficha con este email (${esc(me.email)}). Pídele que te añada.</p>`;
   else if (v === 'calendar') body = await viewCalendar();
-  else if (v === 'profile') body = viewProfile();
+  else if (v === 'profile') body = S.uid ? await viewUser(S.uid) : viewProfile();
   app().innerHTML = `<main class="screen">${body}</main>${tabs()}`;
   bind();
-  if (v === 'profile') { stravaBox(); garminBox(); }
+  if (v === 'profile' && !S.uid) { stravaBox(); garminBox(); }
   wireRoutine(app());
 }
 
 function bind() {
-  app().querySelectorAll('[data-nav]').forEach((b) => (b.onclick = () => { const v = b.dataset.nav; S.view = v; if (v === 'athlete' && mode() === 'athlete') { S.aid = selfId(); S.sub = 'hoy'; } render(); }));
+  app().querySelectorAll('[data-nav]').forEach((b) => (b.onclick = () => { const v = b.dataset.nav; S.view = v; S.uid = null; if (v === 'athlete' && mode() === 'athlete') { S.aid = selfId(); S.sub = 'hoy'; } render(); }));
   app().querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => setMode(b.dataset.mode)));
   app().querySelectorAll('[data-open]').forEach((b) => (b.onclick = () => { S.view = 'athlete'; S.aid = b.dataset.open; S.sub = 'hoy'; render(); }));
   app().querySelectorAll('[data-sub]').forEach((b) => (b.onclick = () => { S.sub = b.dataset.sub; render(); }));
@@ -584,8 +584,8 @@ async function controlsFor(a) {
 // ── Pruebas y datos del deportista (solo entrenador) ──
 async function testsFor(a) {
   const tests = await db.tests(a.id), G = goalOf(a);
-  const danger = a.user_id === me.id ? '' : `<section class="card danger-zone"><h2>Eliminar deportista</h2><p class="muted">Borra su ficha y todo lo suyo: controles, sesiones, datos de Garmin y Strava. No se puede deshacer.</p><div class="row c-act"><button class="btn danger-t" data-act="delAthlete" data-aid="${a.id}" data-account="0">Eliminar ficha</button>${a.user_id ? `<button class="btn danger" data-act="delAthlete" data-aid="${a.id}" data-account="1">Eliminar ficha y cuenta</button>` : ''}</div>${a.user_id ? '<p class="foot">«Ficha y cuenta» también borra su acceso: si vuelve a entrar, tendrá que pedir permiso de nuevo.</p>' : ''}</section>`;
-  const top = `<section class="card form"><h2>Nombre</h2><label>Nombre del deportista<input id="f-name" maxlength="60" value="${esc(a.name ?? '')}"></label><h2>Objetivo</h2><label>Tipo<select id="f-goal">${goalOptions(a.goal ?? 'aena_h')}</select></label><label>Nombre de la prueba<input id="f-exam" value="${esc(a.exam_name ?? '')}"></label><label>Fecha del examen<input type="date" id="f-date" value="${esc(a.exam_date ?? '')}"></label><label class="check"><input type="checkbox" id="f-conf" ${a.exam_date_confirmed ? 'checked' : ''}> Fecha confirmada</label>
+  const danger = '', _oldDanger = a.user_id === me.id ? '' : `<section class="card danger-zone"><h2>Eliminar deportista</h2><p class="muted">Borra su ficha y todo lo suyo: controles, sesiones, datos de Garmin y Strava. No se puede deshacer.</p><div class="row c-act"><button class="btn danger-t" data-act="delAthlete" data-aid="${a.id}" data-account="0">Eliminar ficha</button>${a.user_id ? `<button class="btn danger" data-act="delAthlete" data-aid="${a.id}" data-account="1">Eliminar ficha y cuenta</button>` : ''}</div>${a.user_id ? '<p class="foot">«Ficha y cuenta» también borra su acceso: si vuelve a entrar, tendrá que pedir permiso de nuevo.</p>' : ''}</section>`;
+  const top = `<section class="card form"><h2>Objetivo</h2><label>Tipo<select id="f-goal">${goalOptions(a.goal ?? 'aena_h')}</select></label><label>Nombre de la prueba<input id="f-exam" value="${esc(a.exam_name ?? '')}"></label><label>Fecha del examen<input type="date" id="f-date" value="${esc(a.exam_date ?? '')}"></label><label class="check"><input type="checkbox" id="f-conf" ${a.exam_date_confirmed ? 'checked' : ''}> Fecha confirmada</label>
    <h2>Deportista</h2><div class="grid3"><label>Nivel<select id="f-level"><option value="">—</option>${Object.entries(LEVELS).map(([k, [t]]) => `<option value="${k}" ${a.level === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label><label>Sexo<select id="f-sex"><option value="">—</option><option value="hombre" ${a.sex === 'hombre' ? 'selected' : ''}>Hombre</option><option value="mujer" ${a.sex === 'mujer' ? 'selected' : ''}>Mujer</option></select></label><label>Año de nacimiento<input id="f-born" type="number" value="${a.birth_year ?? ''}"></label>
    <label>Altura (cm)<input id="f-h" type="number" value="${a.height_cm ?? ''}"></label><label>Peso (kg)<input id="f-w" type="number" step="0.1" value="${a.weight_kg ?? ''}"></label></div><label>Días de entreno (los demás, descanso)${dayPicker('f-day', a.training_days)}</label>
    <h2>Semana deportiva</h2><p class="muted">Actividades fijas que ya hace cada semana. Se tienen en cuenta al planificar.</p>${routineEditor(a.routine)}
@@ -614,12 +614,29 @@ function viewProfile() {
    <p class="foot">Tus datos de Garmin (actividades, sueño, VFC) los ves tú y tu entrenador. Se descargan cada hora en la nube.</p></section>`;
   const ios = /iPhone|iPad/.test(navigator.userAgent), standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   return `<header class="top"><h1>Perfil</h1>${modeSwitch()}</header><section class="card"><div class="row c-act name-row"><p class="grow"><b id="my-name">${esc(me.name)}</b></p><button class="btn" data-act="renameMe">Cambiar nombre</button></div><p class="muted">${esc(me.email)}, ${me.role === 'admin' ? (mode() === 'coach' ? 'Entrenador (admin), vista de entrenador' : 'Vista de deportista: tu entreno, tu Strava y tu Garmin') : 'Deportista'}</p></section>
+  ${me.role === 'admin' && mode() === 'coach' ? `<h2 class="sec">Deportistas</h2><section class="card"><ul class="ctl users">${athletes.filter((a) => a.user_id !== me.id).map((a) => `<li><button class="user-row" data-act="openUser" data-aid="${a.id}"><div><b>${esc(a.name)}</b><small>${esc([GOALS[a.goal]?.name, a.user_id ? 'con cuenta' : 'sin cuenta'].filter(Boolean).join(', '))}</small></div><span aria-hidden="true">›</span></button></li>`).join('') || '<p class="muted">Aún no hay deportistas.</p>'}</ul></section>` : ''}
   ${me.role === 'admin' && mode() === 'coach' && self ? '<section class="card"><p class="muted">Para conectar tu Strava y tu Garmin, cambia a <b>Deportista</b> (arriba): se enlazan solo a tu ficha de deportista.</p></section>' : ''}
   ${mode() === 'athlete' ? `<section class="card row c-act"><div class="grow"><b>Tus datos</b><p class="muted">${esc([GOALS[me.profile?.goal]?.name, LEVELS[me.profile?.level]?.[0], me.profile?.height_cm ? me.profile.height_cm + ' cm' : null, me.profile?.weight_kg ? me.profile.weight_kg + ' kg' : null, me.profile?.training_days?.length ? 'entrena ' + daysTxt(me.profile.training_days) : null].filter(Boolean).join(', ') || 'Sin rellenar')}</p>${me.profile?.routine?.length ? `<p class="muted">Semana deportiva: ${esc(routineTxt(me.profile.routine))}</p>` : ''}</div><button class="btn" data-act="editData">Editar</button></section>` : ''}
   ${conn}
   ${standalone ? '' : `<section class="card"><h2>Instálala en tu iPhone</h2><ol class="steps"><li>Abre esta página en <b>Safari</b>.</li><li>Pulsa <b>Compartir</b> (el cuadrado con la flecha).</li><li>Elige <b>Añadir a pantalla de inicio</b> y pulsa <b>Añadir</b>.</li></ol>${ios ? '' : '<p class="muted">En Android: menú ⋮ → Instalar aplicación.</p>'}</section>`}
   ${db.mode === 'demo' ? `<section class="card"><p><b>Modo de prueba</b>: sin nube configurada. Los datos solo están en este navegador.</p><button class="btn" data-act="resetDemo">Volver a los datos de ejemplo</button></section>` : ''}
   <div class="row pad"><button class="btn" data-act="signOut">Cerrar sesión</button></div>`;
+}
+
+
+// ── Perfil de usuario de un deportista (solo entrenador): nombre, cuenta y eliminar. Strava y Garmin solo los enlaza el propio deportista. ──
+async function viewUser(aid) {
+  const a = athletes.find((x) => x.id === aid); if (!a) { S.uid = null; return viewProfile(); }
+  const acc = await db.accountOf(a.user_id).catch(() => null);
+  const st = { approved: 'Acceso aprobado', pending: 'Pendiente de aprobar', rejected: 'Acceso rechazado' }[acc?.status] ?? null;
+  return `<header class="top"><button class="icon-btn" data-act="closeUser" aria-label="Volver">${icon('back')}</button><h1>${esc(a.name)}</h1></header>
+  <section class="card"><div class="row c-act name-row"><p class="grow"><b>${esc(a.name)}</b></p><button class="btn" data-act="renameUser" data-aid="${a.id}">Cambiar nombre</button></div>
+   <p class="muted">${acc ? `${esc(acc.email)}${st ? ', ' + st.toLowerCase() : ''}` : 'Sin cuenta en la app: solo existe su ficha de deportista.'}</p></section>
+  <section class="card"><p class="muted">Sus datos personales, su semana deportiva y sus conexiones con Strava y Garmin los gestiona ${esc(a.name.split(' ')[0])} desde su propio Perfil. Strava y Garmin solo se pueden enlazar desde su cuenta.</p>
+   <div class="row c-act"><button class="btn" data-act="openAthleteFromUser" data-aid="${a.id}">Ver su ficha de entreno</button></div></section>
+  <section class="card danger-zone"><h2>Eliminar</h2><p class="muted">Borra su ficha y todo lo suyo: controles, sesiones, datos de Garmin y Strava. No se puede deshacer.</p>
+   <div class="row c-act"><button class="btn danger-t" data-act="delAthlete" data-aid="${a.id}" data-account="0">Eliminar ficha</button>${a.user_id ? `<button class="btn danger" data-act="delAthlete" data-aid="${a.id}" data-account="1">Eliminar ficha y cuenta</button>` : ''}</div>
+   ${a.user_id ? '<p class="foot">«Ficha y cuenta» también borra su acceso: si vuelve a entrar, tendrá que pedir permiso de nuevo.</p>' : ''}</section>`;
 }
 
 async function stravaBox() {
@@ -833,10 +850,21 @@ const ACTIONS = {
     if (goal && goal !== a.goal) { await db.updateAthlete(aid, { goal }); if (GOALS[goal].template && !(await db.tests(aid)).length) await db.seedTests(aid, GOALS[goal].template); }
     const num = (id) => { const v = $(id)?.value; return v === '' || v == null ? null : Number(v); };
     await db.updateAthlete(aid, { level: $('#f-level')?.value || null, sex: $('#f-sex')?.value || null, birth_year: num('#f-born'), height_cm: num('#f-h'), weight_kg: num('#f-w'), training_days: (() => { const d = pickedDays('f-day'); return d.length ? d : null; })(), days_per_week: pickedDays('f-day').length || null, ...($('#routine') ? { routine: readRoutine(app()) } : {}) });
-    const nm = $('#f-name')?.value.trim(); if (nm != null && nm.length < 2) throw Error('El nombre debe tener al menos 2 caracteres.');
-    await db.updateAthlete(aid, { ...(nm ? { name: nm } : {}), exam_name: $('#f-exam').value.trim() || null, exam_date: $('#f-date').value || null, exam_date_confirmed: $('#f-conf').checked }); toast('Guardado'); await refresh(); },
+    await db.updateAthlete(aid, { exam_name: $('#f-exam').value.trim() || null, exam_date: $('#f-date').value || null, exam_date_confirmed: $('#f-conf').checked }); toast('Guardado'); await refresh(); },
   async addTest({ aid }) { const tests = await db.tests(aid); await db.saveTest({ athlete_id: aid, key: 'prueba' + (tests.length + 1), name: 'Nueva prueba', unit: 'reps', at5: 0, at10: 10, protocol: '', sort: tests.length }); await render(); },
   async delTest({ id }) { if (!(await ask('Borrar prueba', 'Sus controles dejarán de contar.', { ok: 'Borrar', danger: true }))) return; await db.deleteTest(id); await render(); },
+  async openUser({ aid }) { S.uid = aid; await render(); scrollTo(0, 0); },
+  async closeUser() { S.uid = null; await render(); },
+  async openAthleteFromUser({ aid }) { S.uid = null; S.view = 'athlete'; S.aid = aid; await render(); scrollTo(0, 0); },
+  async renameUser({ aid }) {
+    const a = athletes.find((x) => x.id === aid), box = $('.name-row'); if (!box || !a) return;
+    box.innerHTML = `<form class="row c-act grow" id="name-form"><input id="name-in" class="grow" maxlength="60" value="${esc(a.name)}" aria-label="Nombre"><button class="btn primary" type="submit">Guardar</button><button class="btn" type="button" id="name-cancel">Cancelar</button></form>`;
+    const inp = $('#name-in'); inp.focus(); inp.select();
+    $('#name-cancel').onclick = () => render();
+    $('#name-form').onsubmit = (e) => { e.preventDefault(); guard(async () => {
+      const n = inp.value.trim(); if (n.length < 2) throw Error('Escribe al menos 2 caracteres.');
+      await db.setAthleteName(aid, n); a.name = n; toast('Nombre cambiado'); await render(); }); };
+  },
   async renameMe() {
     const box = $('.name-row'); if (!box) return;
     box.innerHTML = `<form class="row c-act grow" id="name-form"><input id="name-in" class="grow" maxlength="60" value="${esc(me.name)}" aria-label="Tu nombre" autocomplete="name"><button class="btn primary" type="submit">Guardar</button><button class="btn" type="button" id="name-cancel">Cancelar</button></form>`;
@@ -878,7 +906,7 @@ const ACTIONS = {
   async delAthlete({ aid, account }) {
     const a = athletes.find((x) => x.id === aid), acc = account === '1';
     if (!(await ask(`Eliminar a ${a.name}${acc ? ' y su cuenta' : ''}`, `Se borran su ficha, controles, sesiones y datos de Garmin y Strava${acc ? ', y su acceso a la app' : ''}. No se puede deshacer.`, { ok: 'Eliminar', danger: true, typeToConfirm: a.name }))) return;
-    await db.deleteAthlete(aid, acc); toast(`${a.name} eliminado`); S.view = 'home'; S.aid = null; await refresh();
+    await db.deleteAthlete(aid, acc); toast(`${a.name} eliminado`); if (S.uid) { S.uid = null; S.view = 'profile'; } else S.view = 'home'; S.aid = null; await refresh();
   },
   async delAccount({ uid, name }) {
     if (!(await ask('Eliminar cuenta', `Se elimina la cuenta ${name}. Si vuelve a entrar, tendrá que pedir acceso de nuevo. No se puede deshacer.`, { ok: 'Eliminar', danger: true }))) return;
