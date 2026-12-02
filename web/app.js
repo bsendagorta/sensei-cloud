@@ -193,6 +193,9 @@ async function viewTeam() {
 // ── Ficha de un deportista: la misma para el entrenador y para el propio deportista ──
 const MU = () => globalThis.SenseiMuscles;
 const slopeTxt = (t, sl) => { if (!Number.isFinite(sl)) return null; const u = t.unit === 'min:s' ? 's' : t.unit === 'reps' ? 'rep' : t.unit; const v = Math.abs(sl) < 0.05 ? 0 : sl; return `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toLocaleString('es-ES', { maximumFractionDigits: t.unit === 'reps' || t.unit === 'cm' ? 1 : 2 })} ${u}/semana`; };
+const parseMS = (v) => { const m = /^(\d{1,3})[:'.,](\d{1,2})$/.exec(String(v).trim()); return m ? Number(m[1]) * 60 + Number(m[2]) : /^\d+$/.test(String(v).trim()) ? Number(v) * 60 : NaN; };
+const fmtDelta = (t, d) => { if (!t || !Number.isFinite(d)) return '—'; if (t.unit === 'min:s') return d >= 60 ? `${Math.floor(d / 60)}:${String(Math.round(d % 60)).padStart(2, '0')}` : `${Math.round(d)} s`;
+  if (t.unit === 'reps') return `${Math.ceil(d - 1e-9)} rep${Math.ceil(d - 1e-9) === 1 ? '' : 's'}`; return `${d.toLocaleString('es-ES', { maximumFractionDigits: t.unit === 's' ? 2 : 0 })} ${t.unit}`; };
 const needTxt = (t, sl, days) => { const lower = t.unit === 's' || t.unit === 'min:s', u = t.unit === 'min:s' || t.unit === 's' ? 's' : t.unit === 'reps' ? 'rep' : t.unit, w = Math.max(1, days / 7);
   const f = (v) => Math.abs(v).toLocaleString('es-ES', { maximumFractionDigits: u === 'rep' || u === 'cm' ? 0 : 1 });
   return `${lower ? 'bajar' : 'subir'} ${f(sl * w)} ${u} en ${Math.round(w)} semanas (${f(sl)} ${u} por semana)`; };
@@ -356,11 +359,17 @@ function conoceView(a, D, coach = true) {
   };
   const row = (t) => {
     const e = t.est, p = t.proj;
-    if (!e) return `<details class="sb"><summary><span class="sb-name">${esc(t.name)}</span><span class="sb-now">—</span><span class="sb-exam">—</span><span class="sb-meter"></span><span class="sb-grade">—</span></summary><p class="sb-more muted">Sin datos: haz un control para poder prever esta prueba.</p></details>`;
+    if (!e) return `<details class="sb"><summary><span class="sb-name">${esc(t.name)}</span><span class="sb-now">—</span><span class="sb-exam">—</span><span class="sb-goal">—</span><span class="sb-grade">—</span></summary><p class="sb-more muted">Sin datos: haz un control para poder prever esta prueba.</p></details>`;
     const now10 = Math.min(10, t.now), ex10 = Math.min(10, t.exam ?? t.now), pctN = Math.max(0, (now10 - 5) / 5 * 100), pctE = Math.max(0, (ex10 - 5) / 5 * 100);
     const flat = !(Number.isFinite(e.slope) && Math.abs((p?.value ?? e.value) - e.value) > 1e-6);
-    return `<details class="sb t-${tone(ex10)}"><summary><span class="sb-name">${esc(t.name)}</span><span class="sb-now">${esc(fmt(t.id, e.value))}</span><span class="sb-exam">${esc(fmt(t.id, p?.value ?? e.value))}</span>
-      <span class="sb-meter" title="Hoy ${n1(now10)} → examen ${n1(ex10)}"><i class="ghost" style="width:${pctE}%"></i><i style="width:${pctN}%"></i></span>
+    const pv = p?.value ?? e.value, shift = pv - e.value, lo = e.lo + shift, hi = e.hi + shift, T = testOf(t.id), lower = T ? lowerIsBetter(T) : false;
+    const goal = Number.isFinite(a.targets?.[t.id]) ? a.targets[t.id] : t.max, custom = Number.isFinite(a.targets?.[t.id]);
+    const gap = goal - pv, done = lower ? gap >= 0 : gap <= 0, lastEv = (t.ev ?? []).filter((x) => Number.isFinite(x.value)).sort((x, y) => (x.date < y.date ? 1 : -1))[0];
+    const gapTxt = done ? 'lo alcanzas' : `${lower ? 'bajar' : 'subir'} ${fmtDelta(T, Math.abs(gap))}`;
+    return `<details class="sb t-${tone(ex10)}"><summary><span class="sb-name">${esc(t.name)}</span>
+      <span class="sb-now">${esc(fmt(t.id, e.value))}${lastEv ? `<small>${lastEv.kind === 'Control' ? 'control' : 'estimado'}, hace ${days(lastEv.date, D.now)} d</small>` : ''}</span>
+      <span class="sb-exam">${esc(fmt(t.id, Math.min(lo, hi)).replace(/ (reps|cm|s)$/, ''))}–${esc(fmt(t.id, Math.max(lo, hi)))}<small>${flat ? 'sin mejora demostrada' : `centro ${esc(fmt(t.id, pv))}`}</small></span>
+      <span class="sb-goal">${esc(fmt(t.id, goal))}<small class="${done ? 'ok' : ''}">${custom ? 'tu objetivo' : 'el 10'}, ${esc(gapTxt)}</small></span>
       <span class="sb-grade"><small>${n1(now10)} →</small><b>${n1(ex10)}</b></span></summary>
       <div class="sb-more">${chart(t)}
       ${kv([['Previsto al examen', `${esc(fmt(t.id, p?.value ?? e.value))} (${n1(ex10)})`], ['Rango probable', `${esc(fmt(t.id, e.lo + ((p?.value ?? e.value) - e.value)))} a ${esc(fmt(t.id, e.hi + ((p?.value ?? e.value) - e.value)))}`],
@@ -380,7 +389,7 @@ function conoceView(a, D, coach = true) {
     <div class="board-main"><span class="board-k">Nota prevista al examen${exam ? ` (${dShort(exam)})` : ''}</span><b class="huge">${scen.prev != null ? n1(scen.prev) : '—'}</b><span class="board-sub">Hoy ${scen.base != null ? n1(scen.base) : '—'}${scen.prev != null && scen.base != null ? `, ${scen.prev - scen.base >= 0.05 ? '+' + n1(scen.prev - scen.base) + ' si mantienes tu ritmo' : 'sin mejoras demostradas todavía'}` : ''}</span></div>
     ${left != null ? `<div class="board-side"><b class="mid">${left}</b><span>días</span></div>` : ''}
   </section>
-  <section class="block"><div class="sb-head"><span>Prueba</span><span>Hoy</span><span>Al examen</span><span>Hoy → examen</span><span>Nota</span></div>${ts.map(row).join('')}
+  <section class="block"><div class="sb-head"><span>Prueba</span><span>Hoy</span><span>Al examen (rango)</span><span>Objetivo</span><span>Nota</span></div>${ts.map(row).join('')}
    <p class="foot"><span class="only-wide">La barra clara es lo previsto para el examen; la intensa, lo de hoy. </span>Toca una prueba para ver su trayectoria.</p></section>
   ${gain && scen.prev != null ? `<section class="block"><h2 class="sec">Dónde está tu margen</h2><div class="stats"><div><b class="mid">${esc(gain.t.name)}</b><span>es la prueba con más puntos por ganar (${n1(gain.g)} hasta el 10)</span></div>${risk.length ? `<div><b class="mid no">${risk.length}</b><span>prueba${risk.length === 1 ? '' : 's'} por debajo del 6 al examen: ${esc(risk.join(', '))}</span></div>` : ''}</div></section>` : ''}
   ${coach && last ? `<section class="block"><h2 class="sec">¿Acierta con datos reales?</h2>
@@ -522,14 +531,22 @@ function enduranceView(a, D, coach = true) {
   const segs = []; E.legs.forEach((l, i) => { segs.push({ k: l.sport, label: SPORT[l.sport], t: adj(l) }); if (multi && i < E.legs.length - 1) segs.push({ k: 'trans', label: `T${i + 1}`, t: (G.trans ?? 0) / 2 }); });
   const known = segs.every((x) => x.t != null), tot = known ? segs.reduce((x, y) => x + y.t, 0) : null;
   const split = known && multi ? `<div class="split">${segs.map((x) => `<i class="s-${x.k}" style="flex:${x.t}" title="${x.label}: ${hms(x.t)}"></i>`).join('')}</div><div class="split-lbl">${segs.map((x) => `<span class="s-${x.k}"><b>${x.label}</b>${hms(x.t)}</span>`).join('')}</div>` : '';
+  const tg = a.targets ?? {}, goalT = (l) => (l.sport === 'swim' && Number.isFinite(tg.swim) ? tg.swim * l.D / 100 : l.sport === 'bike' && Number.isFinite(tg.bike) ? l.D / (tg.bike / 3.6) : l.sport === 'run' && Number.isFinite(tg.run) ? tg.run * l.D / 1000 : null);
+  const goalBlock = (l, t) => { const g = goalT(l); if (g == null) return '';
+    const diff = t != null ? t - g : null, pctOff = diff != null ? diff / g : null;
+    return `<div class="goal-row"><div><span>Objetivo</span><b>${esc(paceTxt(l.sport, g, l.D))}</b><small>${hms(g)}</small></div><div><span>Ahora</span><b>${t != null ? esc(paceTxt(l.sport, t, l.D)) : '—'}</b><small>${t != null ? hms(t) : 'sin datos'}</small></div>
+      <div><span>${diff == null ? 'Diferencia' : diff > 0 ? 'Te falta' : 'Margen'}</span><b class="${diff == null ? '' : diff > 0 ? 'warn' : 'ok'}">${diff == null ? '—' : hms(Math.abs(diff))}</b><small>${pctOff == null ? '' : `${n1(Math.abs(pctOff) * 100)} %`}</small></div></div>
+      ${diff != null ? `<div class="goal-bar" title="Hoy frente al objetivo"><i style="width:${Math.max(4, Math.min(100, (g / t) * 100))}%;background:${SPORT_C[l.sport]}"></i></div>` : ''}`; };
   const legCard = (l) => {
     const t = adj(l), km = (l.D / 1000).toLocaleString('es-ES', { maximumFractionDigits: 3 });
     const body = !l.now ? `<p class="wg-empty">Sin ${l.sport === 'swim' ? 'nados' : l.sport === 'bike' ? 'salidas en bici' : 'carreras'} de al menos ${(l.D * 0.25 / 1000).toLocaleString('es-ES', { maximumFractionDigits: 1 })} km en 6 semanas. Registra una con el reloj y aparecerá aquí.</p>`
       : `<p class="wg-num" style="color:${SPORT_C[l.sport]}">${hms(t)}</p>${kv([['Ritmo previsto', esc(paceTxt(l.sport, t, l.D))], ['Hoy (fresco)', hms(l.now.eq)], ['Mejor esfuerzo', `${(l.now.from.d / 1000).toLocaleString('es-ES', { maximumFractionDigits: 2 })} km en ${hms(l.now.from.t)} (${dShort(l.now.from.date)})`], ['Volumen', `${l.weekKm.toLocaleString('es-ES', { maximumFractionDigits: 1 })} km/sem${l.target ? ` de ${l.target}` : ''}`], ['Más larga (6 sem)', `${(l.longest / 1000).toLocaleString('es-ES', { maximumFractionDigits: 1 })} km de ${km}`], coach ? ['Exponente de fatiga', `${l.k.k.toLocaleString('es-ES', { maximumFractionDigits: 3 })}${l.k.learned ? ' (aprendido)' : ' (general)'}`] : null])}
         ${l.target ? `<div class="vol"><i style="width:${Math.min(100, (l.weekKm / l.target) * 100)}%;background:${SPORT_C[l.sport]}"></i></div>` : ''}`;
-    return widget(SPORT_I[l.sport], SPORT_C[l.sport], `${SPORT[l.sport]} · ${km} km`.replace(' · ', ' '), body, { wide: true });
+    return widget(SPORT_I[l.sport], SPORT_C[l.sport], `${SPORT[l.sport]} · ${km} km`.replace(' · ', ' '), goalBlock(l, t) + body, { wide: true });
   };
-  return `<section class="board"><div class="board-main"><span class="board-k">${esc(a.exam_name || G.name)}: tiempo previsto</span><b class="huge">${hms(tot ?? E.totalProj ?? E.total)}</b><span class="board-sub">${known ? (multi ? 'Natación, transiciones, bici y carrera, el día de la prueba' : 'el día de la prueba') : 'Faltan datos de algún segmento'}</span></div>${left != null ? `<div class="board-side"><b class="mid">${left}</b><span>días para el ${dShort(a.exam_date)}</span></div>` : ''}</section>
+  const gAll = E.legs.map(goalT), goalTot = gAll.every((x) => x != null) ? gAll.reduce((x, y) => x + y, 0) + (multi ? G.trans ?? 0 : 0) : null;
+  const goalLine = goalTot != null ? `<section class="block goal-total"><div><span>Objetivo total</span><b>${hms(goalTot)}</b></div><div><span>Previsto hoy</span><b>${tot != null ? hms(tot) : '—'}</b></div><div><span>${tot == null ? 'Diferencia' : tot > goalTot ? 'Te falta' : 'Margen'}</span><b class="${tot == null ? '' : tot > goalTot ? 'warn' : 'ok'}">${tot != null ? hms(Math.abs(tot - goalTot)) : '—'}</b></div>${multi ? `<p class="foot">Incluye ${hms(G.trans ?? 0)} de transiciones.</p>` : ''}</section>` : '';
+  return goalLine + `<section class="board"><div class="board-main"><span class="board-k">${esc(a.exam_name || G.name)}: tiempo previsto</span><b class="huge">${hms(tot ?? E.totalProj ?? E.total)}</b><span class="board-sub">${known ? (multi ? 'Natación, transiciones, bici y carrera, el día de la prueba' : 'el día de la prueba') : 'Faltan datos de algún segmento'}</span></div>${left != null ? `<div class="board-side"><b class="mid">${left}</b><span>días para el ${dShort(a.exam_date)}</span></div>` : ''}</section>
   ${split ? `<section class="block">${split}</section>` : ''}
   <div class="glance">${E.legs.map(legCard).join('')}</div>
   ${coach ? `<section class="block"><h2 class="sec">Conclusiones <span class="coach-only">solo entrenador</span></h2>${E.conclusions.length ? E.conclusions.map((c) => `<p class="concl-line"><span class="dot ${c.level}"></span>${esc(c.text)}</p>`).join('') : '<p class="muted">Sin conclusiones todavía.</p>'}
@@ -573,10 +590,15 @@ async function testsFor(a) {
    <label>Altura (cm)<input id="f-h" type="number" value="${a.height_cm ?? ''}"></label><label>Peso (kg)<input id="f-w" type="number" step="0.1" value="${a.weight_kg ?? ''}"></label></div><label>Días de entreno (los demás, descanso)${dayPicker('f-day', a.training_days)}</label>
    <h2>Semana deportiva</h2><p class="muted">Actividades fijas que ya hace cada semana. Se tienen en cuenta al planificar.</p>${routineEditor(a.routine)}
    <button class="btn primary" data-act="saveAthlete" data-aid="${a.id}">Guardar</button></section>`;
-  if (G.kind === 'endurance') return top + danger + `<section class="card"><p class="muted">${esc(G.name)}: ${G.legs.map(([sp, d]) => `${SPORT[sp].toLowerCase()} ${(d / 1000).toLocaleString('es-ES', { maximumFractionDigits: 3 })} km`).join(', ')}. Sin controles: la previsión sale de sus actividades del reloj.</p></section>`;
+  const tg = a.targets ?? {}, ms = (x) => (Number.isFinite(x) ? `${Math.floor(x / 60)}:${String(Math.round(x % 60)).padStart(2, '0')}` : '');
+  const tgField = { swim: ['Natación: ritmo por 100 m', 'p. ej. 2:00', ms(tg.swim)], bike: ['Bici: velocidad media (km/h)', 'p. ej. 30', Number.isFinite(tg.bike) ? String(tg.bike).replace('.', ',') : ''], run: ['Carrera: ritmo por km', 'p. ej. 6:00', ms(tg.run)] };
+  const tgCard = G.kind === 'endurance' ? `<section class="card form"><h2>Objetivos por segmento</h2><p class="muted">A dónde quieres llegar. En Previsión verás cada segmento comparado con dónde estás hoy y el tiempo total objetivo.</p>
+    <div class="grid3">${[...new Set(G.legs.map(([sp]) => sp))].map((sp) => `<label>${tgField[sp][0]}<input id="tg-${sp}" inputmode="decimal" placeholder="${tgField[sp][1]}" value="${esc(tgField[sp][2])}"></label>`).join('')}</div>
+    <button class="btn primary" data-act="saveTargets" data-aid="${a.id}">Guardar objetivos</button></section>` : '';
+  if (G.kind === 'endurance') return top + tgCard + danger + `<section class="card"><p class="muted">${esc(G.name)}: ${G.legs.map(([sp, d]) => `${SPORT[sp].toLowerCase()} ${(d / 1000).toLocaleString('es-ES', { maximumFractionDigits: 3 })} km`).join(', ')}. Sin controles: la previsión sale de sus actividades del reloj.</p></section>`;
   return top + `<h2 class="sec">Pruebas y baremo</h2><p class="muted pad">La nota es lineal: la marca del 5 y la del 10. Para el 1500, en segundos (4:37 = 277).</p>
   <section class="list">${tests.map((t) => `<div class="card form test" data-tid="${t.id}"><div class="row"><input class="t-name" value="${esc(t.name)}" aria-label="Nombre"><button class="x" data-act="delTest" data-id="${t.id}" aria-label="Borrar prueba">×</button></div>
-   <div class="grid3"><label>Unidad<select class="t-unit">${['reps', 's', 'cm', 'min:s', 'm', 'kg'].map((u) => `<option ${u === t.unit ? 'selected' : ''}>${u}</option>`).join('')}</select></label><label>Marca del 5<input class="t-5" inputmode="decimal" value="${t.at5}"></label><label>Marca del 10<input class="t-10" inputmode="decimal" value="${t.at10}"></label></div>
+   <div class="grid3"><label>Unidad<select class="t-unit">${['reps', 's', 'cm', 'min:s', 'm', 'kg'].map((u) => `<option ${u === t.unit ? 'selected' : ''}>${u}</option>`).join('')}</select></label><label>Marca del 5<input class="t-5" inputmode="decimal" value="${t.at5}"></label><label>Marca del 10<input class="t-10" inputmode="decimal" value="${t.at10}"></label></div><label>Objetivo propio (vacío = el 10)<input class="t-goal" placeholder="${t.unit === 'min:s' ? 'p. ej. 5:00' : 'p. ej. ' + t.at10}" value="${Number.isFinite(a.targets?.[t.key]) ? esc(fmtValue(t, a.targets[t.key]).replace(/ (reps|cm|s|kg|m)$/, '')) : ''}"></label>
    <label>Protocolo<input class="t-proto" value="${esc(t.protocol ?? '')}"></label></div>`).join('')}</section>
   <div class="row pad"><button class="btn" data-act="addTest" data-aid="${a.id}">${icon('plus')} Añadir prueba</button><button class="btn primary" data-act="saveTests" data-aid="${a.id}">Guardar pruebas</button></div>` + danger;
 }
@@ -814,6 +836,15 @@ const ACTIONS = {
     await db.updateAthlete(aid, { exam_name: $('#f-exam').value.trim() || null, exam_date: $('#f-date').value || null, exam_date_confirmed: $('#f-conf').checked }); toast('Guardado'); await refresh(); },
   async addTest({ aid }) { const tests = await db.tests(aid); await db.saveTest({ athlete_id: aid, key: 'prueba' + (tests.length + 1), name: 'Nueva prueba', unit: 'reps', at5: 0, at10: 10, protocol: '', sort: tests.length }); await render(); },
   async delTest({ id }) { if (!(await ask('Borrar prueba', 'Sus controles dejarán de contar.', { ok: 'Borrar', danger: true }))) return; await db.deleteTest(id); await render(); },
+  async saveTargets({ aid }) {
+    const a = athletes.find((x) => x.id === aid), targets = { ...(a.targets ?? {}) };
+    for (const sp of ['swim', 'bike', 'run']) { const el = $(`#tg-${sp}`); if (!el) continue; const v = el.value.trim();
+      if (!v) { delete targets[sp]; continue; }
+      const n = sp === 'bike' ? Number(v.replace(',', '.')) : parseMS(v);
+      if (!Number.isFinite(n) || n <= 0) throw Error(sp === 'bike' ? 'Bici: escribe la velocidad en km/h (p. ej. 30).' : `${sp === 'swim' ? 'Natación' : 'Carrera'}: escribe el ritmo como minutos:segundos (p. ej. ${sp === 'swim' ? '2:00' : '6:00'}).`);
+      targets[sp] = n; }
+    await db.updateAthlete(aid, { targets }); a.targets = targets; toast('Objetivos guardados'); await render();
+  },
   async saveTests({ aid }) {
     const tests = await db.tests(aid);
     for (const card of app().querySelectorAll('.test')) {
@@ -822,6 +853,10 @@ const ACTIONS = {
       if (!Number.isFinite(at5) || !Number.isFinite(at10) || at5 === at10) throw Error(`${t.name}: la marca del 5 y la del 10 deben ser números distintos.`);
       await db.saveTest({ ...t, name: card.querySelector('.t-name').value.trim() || t.name, unit, at5, at10, protocol: card.querySelector('.t-proto').value.trim() });
     }
+    const a = athletes.find((x) => x.id === aid), targets = { ...(a.targets ?? {}) };
+    for (const card of app().querySelectorAll('.test')) { const t = tests.find((x) => x.id === card.dataset.tid); if (!t) continue; const v = card.querySelector('.t-goal')?.value.trim();
+      if (!v) delete targets[t.key]; else { const n = t.unit === 'min:s' ? parseMS(v) : Number(v.replace(',', '.')); if (!Number.isFinite(n)) throw Error(`${t.name}: objetivo no válido.`); targets[t.key] = n; } }
+    await db.updateAthlete(aid, { targets }); a.targets = targets;
     toast('Pruebas guardadas'); await render();
   },
   async approve({ uid }) {
