@@ -25,7 +25,7 @@ Tu trabajo:
    - Alertas: fatiga, carga, molestias, sesiones clave que faltan.
    - Siguiente paso: una recomendación concreta para la semana que viene.
 Devuelve SOLO un JSON válido, sin texto fuera, con esta forma:
-{"prevision":{"resumen":"2-3 frases","confianza":"alta|media|baja","nota_o_tiempo_central":"texto corto, p. ej. 8,3 o 11:45:00","rango":"texto corto","pruebas":[{"prueba":"","hoy":"","al_objetivo":"","rango":"","por_que":"1 frase"}]},
+{"prevision":{"resumen":"2-3 frases","confianza":"alta|media|baja","nota_o_tiempo_central":"SOLO un número o un tiempo: la nota media prevista (oposiciones) o el tiempo total previsto (carreras y triatlón), p. ej. 8,3 o 11:45:00","rango":"texto corto, p. ej. 7,9 a 8,6","pruebas":[{"prueba":"","hoy":"","al_objetivo":"","rango":"","por_que":"1 frase"}]},
  "evaluacion":{"cumplimiento_pct":0,"resumen":"2-3 frases","sesiones":[{"fecha":"AAAA-MM-DD","sesion":"","estado":"cumplida|parcial|no hecha","comentario":"1 frase"}],"beneficios":["..."],"alertas":["..."],"siguiente_paso":"1-2 frases"}}
 Sé breve: como mucho 6 pruebas, 20 sesiones (las más relevantes), 5 beneficios y 4 alertas; frases cortas. Usa comillas simples dentro de los textos, nunca comillas dobles.
 cumplimiento_pct: porcentaje de sesiones planificadas cumplidas (parcial cuenta la mitad); null si no había sesiones planificadas.`;

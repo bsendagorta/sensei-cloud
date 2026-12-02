@@ -537,6 +537,9 @@ function learnView(D, coach) {
 // ── Análisis de Sensei con Claude: previsión razonada y evaluación del entrenamiento (beneficios y cumplimiento) ──
 function reviewContext(a, D) {
   const c = planContext(a, D), since = addDays(D.now, -28), byG = new Map(D.acts.map((x) => [String(x.id), x]));
+  c.objetivo = { nombre: a.exam_name || goalOf(a).name, tipo: goalOf(a).name, fecha: a.exam_date ?? D.m?.exam ?? null, dias_restantes: (a.exam_date ?? D.m?.exam) ? days(D.now, a.exam_date ?? D.m.exam) : null,
+    nota_media_prevista_por_sensei: D.m ? (() => { const r = D.m.tests?.filter((t) => t.proj?.grade != null); return r?.length ? Math.round(r.reduce((x, t) => x + t.proj.grade, 0) / r.length * 10) / 10 : null; })() : null,
+    tiempo_previsto_por_sensei: D.end ? hms(D.end.totalProj ?? D.end.total) : null };
   const planTxt = (s) => (s.blocks ?? []).map((b) => `${b.rounds > 1 ? b.rounds + '× ' : ''}${b.title}: ${(b.exercises ?? []).map((x) => [x.name, x.dose, x.rest && `rec ${x.rest}`, x.result && `resultado ${x.result}`].filter(Boolean).join(' ')).join('; ')}`).join(' | ').slice(0, 700);
   const real = (g) => g && { min: Math.round(g.minutes ?? 0), km: g.distance > 0 ? Math.round(g.distance / 10) / 100 : null, ritmo_medio: g.distance > 0 && /run/.test(g.type ?? '') ? paceKm(g.minutes * 60 / g.distance * 1000) : null, fc_media: g.hr ?? null, carga: g.load ? Math.round(g.load) : null,
     vueltas_trabajo: (g.laps ?? []).filter((l) => !/WARMUP|RECOVERY|COOLDOWN|REST/i.test(l.intensity ?? '')).slice(0, 16).map((l) => `${Math.round(l.distance)} m en ${hms(l.seconds)}${l.hr ? ` a ${Math.round(l.hr)} ppm` : ''}`),
