@@ -1,5 +1,5 @@
 import { connect } from './data.js';
-import { TEMPLATES, SESSION_TYPES, nota, fmtValue, parseValue, days, addDays, monday, todayISO, level, gapText, summary, validateSession, lowerIsBetter, backtest, readiness, weekly, GOALS, goalOf, endurance, hms, paceTxt, SPORT, runChecks } from './core.js';
+import { TEMPLATES, SESSION_TYPES, nota, fmtValue, parseValue, days, addDays, monday, todayISO, level, gapText, summary, validateSession, lowerIsBetter, backtest, readiness, weekly, GOALS, goalOf, endurance, hms, paceTxt, SPORT, runChecks, efforts, learnK, learnRepFactor, levelAt } from './core.js';
 import { conoceReady, conoceModel, learning } from './engine.js';
 import { twin, extraFactors, kindOf, garminMetrics, formHistory, moon, scenarios } from './twin.js';
 
@@ -535,9 +535,49 @@ function learnView(D, coach) {
 }
 
 
+
+// ── Progresión realista hasta el examen ──
+// Tres fuentes, de más a menos fiable: (1) su tendencia medida en controles y series, (2) la tendencia de su nivel en los
+// entrenos (1500 m a partir de sus series y esfuerzos), (3) una referencia orientativa de mejora en 6 semanas de entreno
+// específico para alguien entrenado, ajustada a cuánto entrena esa cualidad. Se combinan y se da un rango:
+// de «sin mejoras» (lo demostrado) a «progresión optimista». La cifra central es la esperada, no la demostrada.
+const PRIOR = { endurance: { rel: -0.0025, label: '≈0,25 % de tiempo por semana' }, pull: { abs: 0.3, label: '≈0,3 repeticiones por semana' }, bench: { abs: 0.5, label: '≈0,5 repeticiones por semana' },
+  rope: { rel: -0.005, label: '≈0,5 % de tiempo por semana' }, speed: { rel: -0.0015, label: '≈0,15 % de tiempo por semana' }, flex: { abs: 0.4, label: '≈0,4 cm por semana' } };
+const EXPOSURE = { endurance: [/pista|series|1000|1500|300|400|600|800|espec[ií]fico|track/i, 2], pull: [/dominad|pull/i, 2], bench: [/banca|bench|press/i, 2], rope: [/cuerda|rope|trepa/i, 1], speed: [/velocidad|sprint|salidas|60 m|aceleraci/i, 1], flex: [/flexibil|movilidad|estiramiento|stretch|yoga/i, 3] };
+function progression(a, D) {
+  if (!D.m) return null;
+  const exam = a.exam_date ?? D.m.exam, weeks = exam ? Math.max(0, days(D.now, exam) / 7) : 0, since = addDays(D.now, -28);
+  const recent = [...D.sessions.filter((s) => s.status === 'completed' && s.date >= since).map((s) => `${s.name} ${(s.blocks ?? []).flatMap((b) => (b.exercises ?? []).map((x) => x.name)).join(' ')}`),
+    ...D.acts.filter((x) => x.date >= since).map((x) => `${x.name} ${x.type} ${(x.sets ?? []).map((y) => y.exercise).join(' ')}`)];
+  // Tendencia del 1500 a partir de los entrenos (nivel semanal en las últimas 12 semanas)
+  let run = null;
+  try { const effs = efforts(D.acts), K = learnK(effs.filter((e) => e.src !== 'serie'), 'run', D.now, 180, D.gm?.lt?.pace ? [{ sport: 'run', date: D.gm.lt.date || D.now, d: 3600 / D.gm.lt.pace * 1000, t: 3600 }] : []), RF = learnRepFactor(effs, 'run', K.k, D.now);
+    const pts = []; for (let w = 12; w >= 0; w--) { const d = addDays(D.now, -7 * w), l = levelAt(effs, 'run', 1500, K.k, d, 42, RF.f); if (l) pts.push({ x: -w, y: l.eq }); }
+    if (pts.length >= 6) { const mx = pts.reduce((x, p) => x + p.x, 0) / pts.length, my = pts.reduce((x, p) => x + p.y, 0) / pts.length, den = pts.reduce((x, p) => x + (p.x - mx) ** 2, 0); run = den ? { slope: pts.reduce((x, p) => x + (p.x - mx) * (p.y - my), 0) / den, n: pts.length } : null; } } catch (e) { run = null; }
+  const grade = (t, v) => Math.max(0, Math.min(10, 5 + 5 * (v - t.min) / (t.max - t.min)));
+  return Object.values(D.m.tests).filter((t) => t.est).map((t) => {
+    const e = t.est, v = e.value, [re, target] = EXPOSURE[t.id] ?? [/$^/, 1];
+    const perWeek = recent.filter((x) => re.test(x)).length / 4, expo = Math.min(1, perWeek / target);
+    const pr = PRIOR[t.id] ?? {}, prior = (pr.abs ?? (pr.rel ?? 0) * v) * expo;
+    let personal = Number.isFinite(e.slope) ? e.slope : null, src = personal != null ? (e.firm ? 'tendencia medida en controles' : 'tendencia de series (indicio)') : null;
+    if (t.id === 'endurance' && run && Number.isFinite(run.slope) && personal == null) { personal = run.slope; src = `tendencia de su nivel en entrenos (${run.n} semanas)`; }
+    // Si su tendencia va en contra (empeora), se respeta, pero no se extrapola entera: la mitad.
+    const w = personal != null ? (e.firm ? 0.7 : 0.4) : 0, rate = personal != null ? w * personal + (1 - w) * prior : prior;
+    const capRate = Math.sign(rate) * Math.min(Math.abs(rate), Math.abs(pr.abs ?? (pr.rel ?? 0) * v) * 2.5); // nunca más de 2,5 veces la referencia
+    const exp = v + capRate * weeks * (personal != null && Math.sign(personal) !== Math.sign(pr.abs ?? pr.rel ?? 1) ? 0.5 : 1);
+    const opt = v + Math.max(Math.abs(capRate), Math.abs(prior)) * Math.sign(pr.abs ?? pr.rel ?? 1) * weeks * 1.3;
+    const fmtV = (x) => fmtValue(testOf(t.id) ?? { unit: t.unit }, x);
+    return { prueba: t.name, hoy: fmtV(v), nota_hoy: Math.round(grade(t, v) * 10) / 10, esperado: fmtV(exp), nota_esperada: Math.round(grade(t, exp) * 10) / 10,
+      rango: `${fmtV(v)} (sin mejoras) a ${fmtV(opt)} (optimista)`, nota_rango: [Math.round(grade(t, v) * 10) / 10, Math.round(grade(t, opt) * 10) / 10],
+      fuente: src ? `${src}, combinada con la referencia orientativa (${pr.label})` : `sin tendencia propia: referencia orientativa (${pr.label}) ajustada a lo que entrena esta cualidad`,
+      entrenos_por_semana_de_esta_cualidad: Math.round(perWeek * 10) / 10 };
+  });
+}
+
 // ── Análisis de Sensei con Claude: previsión razonada y evaluación del entrenamiento (beneficios y cumplimiento) ──
 function reviewContext(a, D) {
   const c = planContext(a, D), since = addDays(D.now, -28), byG = new Map(D.acts.map((x) => [String(x.id), x]));
+  c.progresion_realista_hasta_el_examen = progression(a, D);
   c.objetivo = { nombre: a.exam_name || goalOf(a).name, tipo: goalOf(a).name, fecha: a.exam_date ?? D.m?.exam ?? null, dias_restantes: (a.exam_date ?? D.m?.exam) ? days(D.now, a.exam_date ?? D.m.exam) : null,
     nota_media_prevista_por_sensei: D.m ? (() => { const ts = Object.values(D.m.tests ?? {}).filter((t) => t.est); return ts.length ? { hoy: Math.round(ts.reduce((x, t) => x + Math.min(10, t.now), 0) / ts.length * 10) / 10, al_examen: Math.round(ts.reduce((x, t) => x + Math.min(10, t.exam ?? t.now), 0) / ts.length * 10) / 10 } : null; })() : null,
     tiempo_previsto_por_sensei: D.end ? hms(D.end.totalProj ?? D.end.total) : null };

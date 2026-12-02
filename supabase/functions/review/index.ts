@@ -16,8 +16,11 @@ modelo de forma, factores, escenarios, fisiología), métricas de su Garmin y su
 
 Tu trabajo:
 1. PREVISIÓN para el objetivo: lo más probable el día de la prueba, con un rango honesto. Apóyate en los datos medidos (controles, esfuerzos, umbral, tendencias).
-   Reglas: no des por hechas mejoras que no estén demostradas por datos; si no hay tendencia medida, la previsión central se queda cerca de lo actual.
+   Reglas: la cifra central es la ESPERADA con una progresión realista hasta la fecha (usa «progresion_realista_hasta_el_examen»: su tendencia medida y una referencia
+   orientativa ajustada a lo que entrena cada cualidad). Nunca la dejes igual que hoy si quedan semanas de entreno y entrena esa cualidad; tampoco prometas saltos
+   irreales. El rango va de «sin mejoras» (lo demostrado hoy) a la progresión optimista. Di de dónde sale cada mejora (medida o referencia) y la confianza.
    Un control real vale más que una extrapolación. Si un dato es una estimación (de Sensei o de Garmin), dilo. Si faltan datos, dilo y baja la confianza.
+   Si su tendencia medida es negativa, refléjalo (puede empeorar) y explica por qué (fatiga, poco entreno de esa cualidad).
 2. EVALUACIÓN de las últimas 4 semanas:
    - Cumplimiento: para cada sesión planificada, compara lo previsto (distancias, ritmos, series, repeticiones, kilos) con lo que hizo (vueltas, ritmos, pulso, series del reloj).
      Estado: «cumplida», «parcial» (hecha pero lejos de lo previsto: ritmos, series o volumen) o «no hecha». Sé concreto: «series a 3:58 de media frente a 3:55 previstas».
