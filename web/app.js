@@ -440,7 +440,7 @@ function twinView(a, D, coach) {
       ${valid(P.hrv7) ? `<div><dt>VFC nocturna (7 días)</dt><dd>${Math.round(P.hrv7)} ms${valid(P.hrv60) ? ` frente a ${Math.round(P.hrv60)} de su base` : ''}${valid(P.hrvSd) && valid(P.hrv60) ? (Math.abs(P.hrv7 - P.hrv60) > P.hrvSd ? (P.hrv7 < P.hrv60 ? ', por debajo de su rango normal' : ', por encima de su rango normal') : ', dentro de su rango normal') : ''}</dd></div>` : ''}
       ${valid(P.hrMax) ? `<div><dt>FC máxima observada</dt><dd>${Math.round(P.hrMax)} ppm (la 3.ª más alta registrada)</dd></div>` : ''}
       <div><dt>Eficiencia aeróbica (velocidad por latido)</dt><dd>${esc(effTxt)}</dd></div>
-      ${R.run ? `<div><dt>Carrera, ritmos estimados</dt><dd>5 km ${hms(R.run.r5)} (${paceKm(R.run.r5 / 5)}), 10 km ${hms(R.run.r10)} (${paceKm(R.run.r10 / 10)})${R.run.r21 ? `, media ${hms(R.run.r21)}` : ''}</dd></div>
+      ${R.run ? `<div><dt>Carrera, ritmos estimados</dt><dd>5 km ${hms(R.run.r5)} (${paceKm(R.run.r5 / 5)}), 10 km ${hms(R.run.r10)} (${paceKm(R.run.r10 / 10)})</dd></div>
         <div><dt>Umbral (ritmo de 1 hora)</dt><dd>${paceKm(thr)}${R.run.learned ? ', con su exponente de fatiga personal' : ', con exponente general'}</dd></div>
         <div><dt>Zonas de ritmo</dt><dd>${zones.map(([n, lo, hi]) => `${n} ${lo && hi ? `${paceKm(lo)}–${paceKm(hi).replace(' /km', '')}` : lo ? `más lento de ${paceKm(lo)}` : `más rápido de ${paceKm(hi)}`}`).join('; ')}</dd></div>` : ''}
       ${R.bike ? `<div><dt>Bici 40 km</dt><dd>${n1(R.bike.kmh)} km/h (${hms(R.bike.t40)})</dd></div>` : ''}

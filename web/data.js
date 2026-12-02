@@ -53,10 +53,10 @@ async function cloud() {
     async controls(aid) { return ok(await sb.from('controls').select('*').eq('athlete_id', aid).order('date')); },
     async addControl(c) { return ok(await sb.from('controls').insert(c).select().single()); },
     async deleteControl(id) { ok(await sb.from('controls').delete().eq('id', id)); },
-    async sessions(aid, from, to) { return ok(await sb.from('sessions').select('*').eq('athlete_id', aid).gte('date', from).lte('date', to).order('date')); },
+    async sessions(aid, from, to) { return all((a, b) => sb.from('sessions').select('*').eq('athlete_id', aid).gte('date', from).lte('date', to).order('date').order('id').range(a, b)); },
     async saveSession(s) { return ok(await sb.from('sessions').upsert({ ...s, updated_at: new Date().toISOString() }).select().single()); },
     async deleteSession(id) { ok(await sb.from('sessions').delete().eq('id', id)); },
-    async wellness(aid, from) { return ok(await sb.from('garmin_wellness').select('*').eq('athlete_id', aid).gte('date', from).order('date')); },
+    async wellness(aid, from) { return all((a, b) => sb.from('garmin_wellness').select('*').eq('athlete_id', aid).gte('date', from).order('date').range(a, b)); },
     // Strava: lo gestiona la función del servidor «strava» (los tokens nunca llegan al navegador).
     async strava(action, aid, extra = {}) { return this.fn('strava', action, aid, extra); },
     async garmin(action, aid, extra = {}) { return this.fn('garmin', action, aid, extra); },
@@ -69,7 +69,7 @@ async function cloud() {
       if (j.error === 'Sin sesión.' && retry) { const { error } = await sb.auth.refreshSession(); if (!error) return this.fn(name, action, aid, extra, false); await sb.auth.signOut({ scope: 'local' }); throw Error('Tu sesión ha caducado: vuelve a entrar.'); }
       if (!r.ok || j.error) throw Error(j.error || `Error ${r.status} del servidor.`); return j;
     },
-    async garminActivities(aid, from) { return ok(await sb.from('garmin_activities').select('date,data').eq('athlete_id', aid).gte('date', from).order('date')).map((r) => ({ ...r.data, date: r.date })); },
+    async garminActivities(aid, from) { return (await all((a, b) => sb.from('garmin_activities').select('date,data').eq('athlete_id', aid).gte('date', from).order('date').order('id').range(a, b))).map((r) => ({ ...r.data, date: r.date })); },
     async garminActivity(aid, id) { return ok(await sb.from('garmin_activities').select('data').eq('athlete_id', aid).eq('id', id).maybeSingle())?.data ?? null; },
   };
 }
@@ -145,6 +145,8 @@ function demo() {
   };
 }
 
+// Supabase devuelve como máximo 1000 filas por consulta: se pide por páginas hasta tenerlo todo.
+async function all(q) { const out = []; for (let a = 0; ; a += 1000) { const { data, error } = await q(a, a + 999); if (error) throw Error(error.message); out.push(...(data ?? [])); if (!data || data.length < 1000) return out; } }
 export async function connect() {
   if (CONFIG.supabaseUrl && CONFIG.supabaseAnonKey) return cloud();
   return demo();
