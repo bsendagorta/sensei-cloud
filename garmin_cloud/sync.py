@@ -266,11 +266,46 @@ def sync_one(aid: str, g: dict[str, Any]) -> None:
         if (h.get("acts_done") and ds[-1] < floor) or h["well_empty"] >= 3:
             h["well_done"] = True
     budget = catch_up_details(api, aid, budget)
+    pushed = push_workouts(api, aid)
     done = h.get("acts_done") and h.get("well_done")
     msg = (f"Sincronizado: {n_acts} actividades y {well} días de bienestar en esta pasada."
            + ("" if done else f" Importando tu historial: vas por {h['acts_to'][:7] if not h.get('acts_done') else h['well_to'][:7]}."))
     set_garmin(aid, {**g, "hist": h, "status": "ok", "message": msg, "last_sync": datetime.now(timezone.utc).isoformat()})
-    log(stage="sync", ok=True, actividades=n_acts, dias=well, historial_completo=bool(done))
+    log(stage="sync", ok=True, actividades=n_acts, dias=well, historial_completo=bool(done), enviadas=pushed)
+
+
+def push_workouts(api, aid: str) -> int:
+    """Envía al calendario de Garmin las sesiones marcadas «pendiente» y quita las borradas o reemplazadas."""
+    from workouts import to_workout  # noqa: PLC0415
+    for t in rest("GET", f"garmin_trash?athlete_id=eq.{aid}&select=id,workout_id") or []:
+        try:
+            api.delete_workout(t["workout_id"])
+        except Exception:  # noqa: BLE001  (ya no existía: da igual)
+            pass
+        rest("DELETE", f"garmin_trash?id=eq.{t['id']}")
+    today = date.today().isoformat()
+    todo = rest("GET", f"sessions?athlete_id=eq.{aid}&garmin_push=eq.pending&select=id,date,name,type,minutes,distance,blocks,notes,garmin_workout_id&order=date&limit=30") or []
+    n = 0
+    for s in todo:
+        now = datetime.now(timezone.utc).isoformat()
+        if s["date"] < today:
+            rest("PATCH", f"sessions?id=eq.{s['id']}", json={"garmin_push": "error", "garmin_push_msg": "La fecha ya pasó: no se envió.", "garmin_push_at": now})
+            continue
+        try:
+            if s.get("garmin_workout_id"):
+                try:
+                    api.delete_workout(s["garmin_workout_id"])
+                except Exception:  # noqa: BLE001
+                    pass
+            w = api.upload_workout(to_workout(s))
+            wid = w.get("workoutId")
+            api.schedule_workout(wid, s["date"])
+            rest("PATCH", f"sessions?id=eq.{s['id']}", json={"garmin_push": "sent", "garmin_workout_id": wid, "garmin_push_msg": None, "garmin_push_at": now})
+            n += 1
+            time.sleep(0.5)
+        except Exception as e:  # noqa: BLE001
+            rest("PATCH", f"sessions?id=eq.{s['id']}", json={"garmin_push": "error", "garmin_push_msg": f"Garmin no la aceptó: {str(e)[:200]}", "garmin_push_at": now})
+    return n
 
 
 def fetch_detail(api, aid_g: str, kind: str):

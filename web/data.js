@@ -59,6 +59,7 @@ async function cloud() {
     async sessions(aid, from, to) { return all((a, b) => sb.from('sessions').select('*').eq('athlete_id', aid).gte('date', from).lte('date', to).order('date').order('id').range(a, b)); },
     async saveSession(s) { return ok(await sb.from('sessions').upsert({ ...s, updated_at: new Date().toISOString() }).select().single()); },
     async deleteSession(id) { ok(await sb.from('sessions').delete().eq('id', id)); },
+    async markPush(id) { ok(await sb.from('sessions').update({ garmin_push: 'pending', garmin_push_msg: null }).eq('id', id)); },
     async wellness(aid, from) { return all((a, b) => sb.from('garmin_wellness').select('*').eq('athlete_id', aid).gte('date', from).order('date').range(a, b)); },
     // Strava: lo gestiona la función del servidor «strava» (los tokens nunca llegan al navegador).
     async strava(action, aid, extra = {}) { return this.fn('strava', action, aid, extra); },
@@ -128,6 +129,7 @@ function demo() {
     async sessions(aid, from, to) { return D.sessions.filter((s) => s.athlete_id === aid && s.date >= from && s.date <= to).sort((a, b) => (a.date + (a.time ?? '')).localeCompare(b.date + (b.time ?? ''))); },
     async saveSession(s) { if (!s.id) s.id = uid(); const i = D.sessions.findIndex((x) => x.id === s.id); if (i >= 0) D.sessions[i] = s; else D.sessions.push(s); save(D); return s; },
     async deleteSession(id) { D.sessions = D.sessions.filter((s) => s.id !== id); save(D); },
+    async markPush() {},
     async wellness() { return []; },
     async garminActivity() { return null; },
     async garminActivities() { return []; },

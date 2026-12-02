@@ -568,7 +568,7 @@ async function calendarFor(list, canEdit) {
     const fixed = list.flatMap((a) => (a.routine ?? []).filter((r) => (r.days ?? []).includes(wd)).map((r) => ({ ...r, who: a }))).sort((x, y) => (x.start ?? '').localeCompare(y.start ?? ''));
     return `<div class="day${d === now ? ' today' : ''}"><div class="day-h"><b>${cap(new Date(d + 'T12:00:00').toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric' }).replace('.', ''))}</b>${canEdit ? `<button class="add" data-act="newSession" data-date="${d}" aria-label="Añadir sesión el ${dShort(d)}">${icon('plus')}</button>` : ''}</div>
     ${fixed.map((r) => `<div class="sess fixed" title="Actividad fija de su semana deportiva">${many ? `<span class="who">${esc(r.who.name)}</span>` : ''}<b>${esc(r.name)}</b><small>${r.start ? esc(r.start) + (r.end ? '–' + esc(r.end) : '') + ', ' : ''}Fija, ${esc(INTENS[r.intensity] ?? '')}</small></div>`).join('')}
-    ${xs.map((s) => `<button class="sess ${s.status}" data-act="viewSession" data-id="${s.id}" data-aid="${s.who.id}">${many ? `<span class="who">${esc(s.who.name)}</span>` : ''}<b>${esc(s.name)}</b><small>${s.time ? esc(s.time) + ', ' : ''}${s.status === 'completed' ? 'Hecha' : 'Planificada'}${s.garmin_id ? ', Garmin' : ''}${s.strava_id && s.who.user_id === me.id ? ', Strava' : ''}</small></button>`).join('') || '<p class="empty">—</p>'}</div>`;
+    ${xs.map((s) => `<button class="sess ${s.status}" data-act="viewSession" data-id="${s.id}" data-aid="${s.who.id}">${many ? `<span class="who">${esc(s.who.name)}</span>` : ''}<b>${esc(s.name)}</b><small>${s.time ? esc(s.time) + ', ' : ''}${s.status === 'completed' ? 'Hecha' : 'Planificada'}${s.garmin_id ? ', Garmin' : ''}${s.status === 'planned' && s.garmin_push === 'sent' ? ', en el reloj' : s.status === 'planned' && s.garmin_push === 'pending' ? ', enviando a Garmin' : ''}${s.strava_id && s.who.user_id === me.id ? ', Strava' : ''}</small></button>`).join('') || '<p class="empty">—</p>'}</div>`;
   }).join('');
   return `<div class="weeknav"><button class="btn" data-week="-1">‹ Anterior</button><b>${dShort(from)} – ${dShort(to)}</b><button class="btn" data-week="1">Siguiente ›</button></div><section class="week">${daysHtml}</section>`;
 }
@@ -738,6 +738,7 @@ function sessionTable(s, g) {
    ${g && out.some((r) => r.fromWatch) ? `<p class="foot">En azul, datos del reloj. Tus resultados anotados mandan sobre los del reloj.${out.some((r) => r.off != null) ? ' En naranja, donde el reloj no coincide con lo previsto: anota tu dato real en Editar.' : ''}</p>` : ''}`;
 }
 
+const PUSH_TXT = { none: 'No está en Garmin.', pending: 'Se enviará al calendario de Garmin en la próxima sincronización (cada hora), si tiene Garmin conectado.', sent: 'En el calendario de Garmin: aparece en el reloj al sincronizarlo.', error: 'No se pudo enviar a Garmin.' };
 async function sessionDetail(s, aid) {
   const a = athletes.find((x) => x.id === aid), self = a?.user_id === me.id, canEdit = (me.role === 'admin' && a?.coach_id === me.id) || self;
   const g = s.garmin_id ? await db.garminActivity(aid, s.garmin_id) : null;
@@ -750,6 +751,7 @@ async function sessionDetail(s, aid) {
    ${(() => { const tb = sessionTable(s, g); return tb ? `<h3>Sesión</h3>${tb}` : ''; })()}
    ${s.rpe != null || s.pain != null ? kv([s.rpe != null ? ['Esfuerzo percibido', `${s.rpe}/10`] : null, s.pain != null ? ['Molestias', `${s.pain}/10${s.pain_area ? ', ' + esc(s.pain_area) : ''}`] : null]) : ''}
    ${s.notes ? `<h3>Notas</h3><p class="muted">${esc(s.notes)}</p>` : ''}
+   ${s.status === 'planned' && s.date >= todayISO() ? `<div class="sd-push"><p class="muted">${esc(PUSH_TXT[s.garmin_push ?? 'none'])}${s.garmin_push_msg ? ' ' + esc(s.garmin_push_msg) : ''}</p>${s.garmin_push === 'pending' ? '' : `<button type="button" class="btn" data-act="pushGarmin" data-id="${s.id}" data-aid="${aid}">${s.garmin_push === 'sent' ? 'Volver a enviar a Garmin' : 'Enviar a Garmin'}</button>`}</div>` : ''}
    ${s.strava_id && self ? `<p><a class="sd-link" href="https://www.strava.com/activities/${encodeURIComponent(s.strava_id)}" target="_blank" rel="noopener">Ver en Strava</a></p>` : ''}`;
   const d = $('#dlg');
   d.innerHTML = `<form method="dialog" class="dlg"><header><h2>${esc(s.name)}</h2><button type="button" class="x" data-close aria-label="Cerrar">×</button></header><div class="dlg-body">${inner}</div><footer><button type="button" class="btn" data-close>Cerrar</button>${canEdit ? '<button type="button" class="btn primary" id="sd-edit">Editar</button>' : ''}</footer></form>`;
@@ -803,7 +805,8 @@ async function sessionDialog(s, aid) {
   const d = dialog(isNew ? 'Nueva sesión' : 'Editar sesión', inner(), async (d) => {
     const row = validateSession({ ...(isNew ? {} : { id: s.id }), athlete_id: d.querySelector('#s-aid').value, date: d.querySelector('#s-date').value, time: d.querySelector('#s-time').value || null, status: d.querySelector('#s-status').value,
       name: d.querySelector('#s-name').value.trim(), type: d.querySelector('#s-type').value, minutes: Number(d.querySelector('#s-min').value) || null, distance: Number(d.querySelector('#s-dist').value) || null, notes: d.querySelector('#s-notes').value.trim(), rpe: numOrNull(d.querySelector('#s-rpe').value, 1, 10), pain: numOrNull(d.querySelector('#s-pain').value, 0, 10), pain_area: d.querySelector('#s-parea').value.trim() || null, blocks: readBlocks(d).filter((b) => b.exercises.length || b.title) });
-    await db.saveSession(row); toast(isNew ? 'Sesión añadida' : 'Sesión guardada');
+    if (!isNew && row.status === 'planned' && ['sent', 'error'].includes(s.garmin_push)) { row.garmin_push = 'pending'; row.garmin_push_msg = null; } // cambiada: se vuelve a enviar a Garmin
+    await db.saveSession(row); toast(isNew ? 'Sesión añadida' : row.garmin_push === 'pending' ? 'Sesión guardada; se actualizará en Garmin' : 'Sesión guardada');
   }, isNew ? '' : `<button type="button" class="btn danger" id="s-del">Borrar</button>`);
   const wire = () => {
     d.querySelectorAll('[data-addex]').forEach((b) => (b.onclick = () => { blocks = readBlocks(d).map((x, i) => (i === Number(b.dataset.addex) ? { ...x, exercises: [...x.exercises, { name: '', dose: '', rest: '' }] } : x)); redraw(); }));
@@ -832,6 +835,7 @@ const ACTIONS = {
     });
   },
   async newSession({ date }) { const aid = mode() === 'athlete' ? selfId() : S.view === 'athlete' ? S.aid : athletes[0]?.id; if (!aid) throw Error('Primero añade un deportista.'); await sessionDialog({ date, status: 'planned', type: 'strength_training', blocks: [] }, aid); },
+  async pushGarmin({ id, aid }) { await db.markPush(id); toast('Se enviará a Garmin en la próxima sincronización'); $('#dlg')?.close(); await render(); },
   async viewSession({ id, aid }) { const all = await db.sessions(aid, '1900-01-01', '2999-12-31'); const s = all.find((x) => x.id === id); if (s) await sessionDetail(s, aid); },
   async editSession({ id, aid }) { const all = await db.sessions(aid, '1900-01-01', '2999-12-31'); const s = all.find((x) => x.id === id); if (s) await sessionDialog(s, aid); },
   async newControl({ aid }) {
@@ -917,11 +921,12 @@ const ACTIONS = {
     const a = athletes.find((x) => x.id === aid), today = todayISO(), nextMon = addDays(monday(today), 7);
     const d = dialog(`Planificación para ${a.name}`, `<div class="grid2"><label>Desde<input type="date" id="pw-start" value="${nextMon}" min="${today}"></label><label>Hasta<input type="date" id="pw-end" value="${addDays(nextMon, 6)}" min="${today}"></label></div>
       <p class="muted">Días de entreno: <b>${esc(daysTxt(a.training_days) ?? 'sin definir (ponlos en su ficha → Objetivo)')}</b>. Los demás se dejan de descanso. Máximo 4 semanas.</p>${a.routine?.length ? `<p class="muted">Actividades fijas: <b>${esc(routineTxt(a.routine))}</b>.</p>` : ''}
-      <p class="muted">Sensei usa lo que ha aprendido de ${esc(a.name)}, sus actividades de Garmin de las últimas 8 semanas, su recuperación y lo ya planificado. Los datos de Strava no se envían (su acuerdo no lo permite).</p><div id="pw-out"></div>`, async (dd) => {
+      <p class="muted">Sensei usa lo que ha aprendido de ${esc(a.name)}, sus actividades de Garmin de las últimas 8 semanas, su recuperación y lo ya planificado. Los datos de Strava no se envían (su acuerdo no lo permite).</p><label class="check"><input type="checkbox" id="pw-garmin" checked> Enviar también al calendario de Garmin (al reloj) si ${esc(a.name)} tiene Garmin conectado</label><div id="pw-out"></div>`, async (dd) => {
+      const toGarmin = dd.querySelector('#pw-garmin')?.checked;
       const sel = [...dd.querySelectorAll('[data-pw]:checked')].map((x) => d.plan.sesiones[Number(x.dataset.pw)]);
       if (!d.plan) throw Error('Primero pide la propuesta.'); if (!sel.length) throw Error('Marca al menos una sesión.');
-      for (const s of sel) await db.saveSession(validateSession({ athlete_id: aid, date: s.date, time: /^\d{2}:\d{2}$/.test(s.time ?? '') ? s.time : null, status: 'planned', name: String(s.name).slice(0, 120), type: SESSION_TYPES[s.type] ? s.type : 'other', minutes: Number(s.minutes) || null, distance: Number(s.distance) || null, notes: s.why ? `Propuesta de Sensei: ${s.why}` : 'Propuesta de Sensei', blocks: (s.blocks ?? []).map((b) => ({ title: b.title ?? '', rounds: Math.min(50, Math.max(1, Number(b.rounds) || 1)), exercises: (b.exercises ?? []).map((x) => ({ name: x.name ?? '', dose: x.dose ?? '', rest: x.rest ?? '', result: '' })) })) }));
-      toast(`${sel.length} sesiones añadidas al calendario`);
+      for (const s of sel) await db.saveSession(validateSession({ ...(toGarmin ? { garmin_push: 'pending' } : {}), athlete_id: aid, date: s.date, time: /^\d{2}:\d{2}$/.test(s.time ?? '') ? s.time : null, status: 'planned', name: String(s.name).slice(0, 120), type: SESSION_TYPES[s.type] ? s.type : 'other', minutes: Number(s.minutes) || null, distance: Number(s.distance) || null, notes: s.why ? `Propuesta de Sensei: ${s.why}` : 'Propuesta de Sensei', blocks: (s.blocks ?? []).map((b) => ({ title: b.title ?? '', rounds: Math.min(50, Math.max(1, Number(b.rounds) || 1)), exercises: (b.exercises ?? []).map((x) => ({ name: x.name ?? '', dose: x.dose ?? '', rest: x.rest ?? '', result: '' })) })) }));
+      toast(`${sel.length} sesiones añadidas al calendario${toGarmin ? '; se enviarán a Garmin en la próxima sincronización' : ''}`);
     }, `<button type="button" class="btn claude" id="pw-go">Generar propuesta</button>`);
     d.querySelector('[type=submit]').textContent = 'Añadir al calendario';
     d.querySelector('#pw-go').onclick = () => { const out = d.querySelector('#pw-out'), btn = d.querySelector('#pw-go'); btn.disabled = true; return guard(async () => {
