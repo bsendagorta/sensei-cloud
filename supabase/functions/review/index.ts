@@ -25,9 +25,9 @@ Tu trabajo:
    - Alertas: fatiga, carga, molestias, sesiones clave que faltan.
    - Siguiente paso: una recomendación concreta para la semana que viene.
 Devuelve SOLO un JSON válido, sin texto fuera, con esta forma:
-{"prevision":{"resumen":"2-3 frases","confianza":"alta|media|baja","nota_o_tiempo_central":"SOLO un número o un tiempo: la nota media prevista (oposiciones) o el tiempo total previsto (carreras y triatlón), p. ej. 8,3 o 11:45:00","rango":"texto corto, p. ej. 7,9 a 8,6","pruebas":[{"prueba":"","hoy":"","al_objetivo":"","rango":"","por_que":"1 frase"}]},
- "evaluacion":{"cumplimiento_pct":0,"resumen":"2-3 frases","sesiones":[{"fecha":"AAAA-MM-DD","sesion":"","estado":"cumplida|parcial|no hecha","comentario":"1 frase"}],"beneficios":["..."],"alertas":["..."],"siguiente_paso":"1-2 frases"}}
-Sé breve: como mucho 6 pruebas, 20 sesiones (las más relevantes), 5 beneficios y 4 alertas; frases cortas. Usa comillas simples dentro de los textos, nunca comillas dobles.
+{"prevision":{"resumen":"1 frase de 25 palabras como máximo","confianza":"alta|media|baja","nota_o_tiempo_central":"SOLO un número o un tiempo: la nota media prevista (oposiciones) o el tiempo total previsto (carreras y triatlón), p. ej. 8,3 o 11:45:00","rango":"texto corto, p. ej. 7,9 a 8,6","pruebas":[{"prueba":"nombre corto","hoy":"valor corto","al_objetivo":"valor corto","rango":"a–b","tendencia":"sube|igual|baja","por_que":"15 palabras como máximo"}]},
+ "evaluacion":{"cumplimiento_pct":0,"resumen":"1 frase de 25 palabras como máximo","sesiones":[{"fecha":"AAAA-MM-DD","sesion":"nombre corto","estado":"cumplida|parcial|no hecha","comentario":"12 palabras como máximo"}],"beneficios":["10 palabras como máximo, con la cifra"],"alertas":["10 palabras como máximo, con la cifra"],"siguiente_paso":"25 palabras como máximo, una acción concreta"}}
+Se lee en un móvil: sé muy breve y concreto, con cifras. Como mucho 6 pruebas, 12 sesiones (las más relevantes), 4 beneficios y 3 alertas. Nada de párrafos. Usa comillas simples dentro de los textos, nunca comillas dobles.
 cumplimiento_pct: porcentaje de sesiones planificadas cumplidas (parcial cuenta la mitad); null si no había sesiones planificadas.`;
 
 Deno.serve(async (req) => {

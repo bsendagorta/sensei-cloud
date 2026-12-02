@@ -560,21 +560,22 @@ function reviewContext(a, D) {
 }
 function aiCard(a, D) {
   const R = D.ai, d = R?.data, P = d?.prevision, E = d?.evaluacion, when = R ? new Date(R.created_at) : null, old = !when || Date.now() - when > 20 * 3600e3;
-  const btn = `<button class="btn ${R ? '' : 'primary'}" data-act="aiReview" data-aid="${a.id}">${R ? 'Actualizar análisis' : 'Generar análisis'}</button>`;
-  if (!d) return `<section class="block ai-card"><h2 class="sec">Análisis de Sensei</h2><p class="muted">Previsión razonada para tu objetivo y evaluación de tus últimas 4 semanas: qué te han aportado y cómo has cumplido lo planificado. Tarda unos 30 segundos.</p><div class="row c-act">${btn}</div></section>`;
-  const st = { cumplida: 'ok', parcial: 'warn', 'no hecha': 'no' };
-  return `<section class="block ai-card"><h2 class="sec">Análisis de Sensei</h2>
-    <div class="ai-top"><div><span class="muted">Previsión</span><b class="mid">${esc(P?.nota_o_tiempo_central ?? '—')}</b><small>${esc(P?.rango ?? '')}${P?.confianza ? `, confianza ${esc(P.confianza)}` : ''}</small></div>
-      <div><span class="muted">Cumplimiento (4 semanas)</span><b class="mid ${E?.cumplimiento_pct >= 80 ? 'ok' : E?.cumplimiento_pct >= 50 ? 'warn' : E?.cumplimiento_pct != null ? 'no' : ''}">${E?.cumplimiento_pct != null ? Math.round(E.cumplimiento_pct) + ' %' : '—'}</b></div></div>
-    ${P?.resumen ? `<p>${esc(P.resumen)}</p>` : ''}
-    ${P?.pruebas?.length ? `<table class="bt st ai-t"><thead><tr><th>Prueba</th><th>Hoy</th><th>Al objetivo</th><th>Por qué</th></tr></thead><tbody>${P.pruebas.map((x) => `<tr><td><b>${esc(x.prueba)}</b></td><td>${esc(x.hoy)}</td><td>${esc(x.al_objetivo)}<small>${esc(x.rango)}</small></td><td class="why">${esc(x.por_que)}</td></tr>`).join('')}</tbody></table>` : ''}
-    ${E ? `<h3 class="sub">Tus últimas 4 semanas</h3>${E.resumen ? `<p>${esc(E.resumen)}</p>` : ''}
-      ${E.beneficios?.length ? `<ul class="ai-l good">${E.beneficios.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
-      ${E.alertas?.length ? `<ul class="ai-l bad">${E.alertas.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
-      ${E.siguiente_paso ? `<p class="concl-line"><span class="dot"></span><b>Siguiente paso:</b> ${esc(E.siguiente_paso)}</p>` : ''}
-      ${E.sesiones?.length ? `<details><summary>Sesión a sesión (${E.sesiones.length})</summary><ul class="tw-rec">${E.sesiones.map((x) => `<li><span>${dShort(x.fecha)}</span><b>${esc(x.sesion)} <em class="tag ${st[x.estado] ?? ''}">${esc(x.estado)}</em></b><em>${esc(x.comentario)}</em></li>`).join('')}</ul></details>` : ''}` : ''}
-    <p class="foot">Hecho con Claude el ${when.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })} a las ${when.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })} con los datos de Sensei y de Garmin.${old ? ' Puede haber datos nuevos desde entonces.' : ''}</p>
-    <div class="row c-act">${btn}</div></section>`;
+  const btn = `<button class="btn ${R ? 'ghost-btn' : 'primary'}" data-act="aiReview" data-aid="${a.id}">${R ? 'Actualizar' : 'Generar análisis'}</button>`;
+  if (!d) return `<section class="block ai-card"><div class="ai-h"><h2 class="sec">Análisis de Sensei</h2></div><p class="muted">Previsión razonada y evaluación de tus últimas 4 semanas: qué te han aportado y cómo has cumplido el plan.</p><div class="row c-act">${btn}</div></section>`;
+  const pctC = E?.cumplimiento_pct, col = pctC >= 80 ? 'var(--go)' : pctC >= 50 ? 'var(--warn)' : 'var(--stop)';
+  const conf = { alta: 'ok', media: 'warn', baja: 'no' }[P?.confianza] ?? '', arrow = { sube: '↗', igual: '→', baja: '↘' }, st = { cumplida: 'ok', parcial: 'warn', 'no hecha': 'no' };
+  return `<section class="block ai-card">
+    <div class="ai-h"><h2 class="sec">Análisis de Sensei</h2><small>${when.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}, ${when.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</small></div>
+    <div class="ai-hero">
+      <div class="ai-pred"><span>Previsión</span><b>${esc(P?.nota_o_tiempo_central ?? '—')}</b><small>${esc(P?.rango ?? '')}</small>${P?.confianza ? `<em class="pill ${conf}">confianza ${esc(P.confianza)}</em>` : ''}</div>
+      ${pctC != null ? `<div class="ai-ring">${ring(pctC / 100, col, Math.round(pctC) + '%', 'del plan')}</div>` : ''}
+    </div>
+    ${P?.resumen ? `<p class="ai-sum">${esc(P.resumen)}</p>` : ''}
+    ${P?.pruebas?.length ? `<ul class="ai-tests">${P.pruebas.map((x) => `<li><details><summary><span class="t-n">${esc(x.prueba)}</span><span class="t-v">${esc(x.hoy)} <i>${arrow[x.tendencia] ?? '→'}</i> <b>${esc(x.al_objetivo)}</b></span></summary><p>${x.rango ? `<span class="muted">Rango ${esc(x.rango)}.</span> ` : ''}${esc(x.por_que ?? '')}</p></details></li>`).join('')}</ul>` : ''}
+    ${E ? `${E.beneficios?.length || E.alertas?.length ? `<div class="ai-chips">${(E.beneficios ?? []).map((x) => `<span class="chip good">${esc(x)}</span>`).join('')}${(E.alertas ?? []).map((x) => `<span class="chip bad">${esc(x)}</span>`).join('')}</div>` : ''}
+      ${E.siguiente_paso ? `<div class="ai-next"><span>Siguiente paso</span><p>${esc(E.siguiente_paso)}</p></div>` : ''}
+      ${E.sesiones?.length ? `<details class="ai-sess"><summary>Cumplimiento sesión a sesión${E.resumen ? `<small>${esc(E.resumen)}</small>` : ''}</summary><ul>${E.sesiones.map((x) => `<li><i class="dotc ${st[x.estado] ?? ''}"></i><div><b>${esc(x.sesion)}</b><small>${dShort(x.fecha)}, ${esc(x.estado)}${x.comentario ? `: ${esc(x.comentario)}` : ''}</small></div></li>`).join('')}</ul></details>` : ''}` : ''}
+    <div class="ai-foot"><small>Con Claude, datos de Sensei y Garmin${old ? '. Puede haber datos nuevos' : ''}.</small>${btn}</div></section>`;
 }
 
 // ── Previsión para pruebas a medida (sin el motor de AENA): último control y tendencia, comprobada ──
