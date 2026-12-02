@@ -85,21 +85,21 @@ function wireRoutine(root = document) {
 }
 // Como readRoutine pero sin descartar las filas a medio rellenar (para no perderlas al añadir otra).
 const readRoutineAll = (root) => [...root.querySelectorAll('.rt')].map((el) => ({ name: el.querySelector('.rt-name').value, days: pickedDays('rt-d' + el.dataset.i, el), start: el.querySelector('.rt-s').value, end: el.querySelector('.rt-e').value, intensity: el.querySelector('.rt-i').value }));
-const routineTxt = (rs) => (rs ?? []).map((r) => `${r.name} (${daysTxt(r.days)}${r.start ? ` ${r.start}${r.end ? '–' + r.end : ''}` : ''})`).join(' · ');
+const routineTxt = (rs) => (rs ?? []).map((r) => `${r.name} (${daysTxt(r.days)}${r.start ? ` ${r.start}${r.end ? '–' + r.end : ''}` : ''})`).join(', ');
 const LEVELS = { principiante: ['Principiante', 'Empiezo o llevo menos de un año entrenando con regularidad.'], intermedio: ['Intermedio', 'Entreno con regularidad desde hace 1–3 años y he hecho pruebas o controles.'], avanzado: ['Avanzado', 'Más de 3 años entrenando de forma estructurada y compitiendo o preparando pruebas.'] };
 function renderQuestionnaire(edit = false) {
   const p = me.profile ?? {}, yr = new Date().getFullYear();
   app().innerHTML = `<main class="login quest"><div class="brand"><span class="flame"></span>Sensei</div>
   <h1>${edit ? 'Tus datos' : 'Configura tu perfil'}</h1><p class="muted">Con esto la app adapta la previsión y los entrenamientos a ti. Tarda un minuto.</p>
   <form id="q" class="q-form">
-   <fieldset><legend>1 · ¿Qué prueba preparas?</legend><select id="q-goal" required>${goalOptions(p.goal ?? '')}</select></fieldset>
-   <fieldset><legend>2 · ¿Cuál es tu nivel?</legend><div class="levels">${Object.entries(LEVELS).map(([k, [t, d]]) => `<label class="lvl"><input type="radio" name="lvl" value="${k}" ${p.level === k ? 'checked' : ''} required><b>${t}</b><small>${d}</small></label>`).join('')}</div></fieldset>
-   <fieldset><legend>3 · Sobre ti</legend><div class="grid2"><label>Sexo<select id="q-sex" required><option value="">Elige</option><option value="hombre" ${p.sex === 'hombre' ? 'selected' : ''}>Hombre</option><option value="mujer" ${p.sex === 'mujer' ? 'selected' : ''}>Mujer</option></select></label>
+   <fieldset><legend>1. ¿Qué prueba preparas?</legend><select id="q-goal" required>${goalOptions(p.goal ?? '')}</select></fieldset>
+   <fieldset><legend>2. ¿Cuál es tu nivel?</legend><div class="levels">${Object.entries(LEVELS).map(([k, [t, d]]) => `<label class="lvl"><input type="radio" name="lvl" value="${k}" ${p.level === k ? 'checked' : ''} required><b>${t}</b><small>${d}</small></label>`).join('')}</div></fieldset>
+   <fieldset><legend>3. Sobre ti</legend><div class="grid2"><label>Sexo<select id="q-sex" required><option value="">Elige</option><option value="hombre" ${p.sex === 'hombre' ? 'selected' : ''}>Hombre</option><option value="mujer" ${p.sex === 'mujer' ? 'selected' : ''}>Mujer</option></select></label>
     <label>Año de nacimiento<input id="q-born" type="number" inputmode="numeric" min="${yr - 90}" max="${yr - 16}" value="${p.birth_year ?? ''}" required></label>
     <label>Altura (cm)<input id="q-h" type="number" inputmode="decimal" min="120" max="230" value="${p.height_cm ?? ''}" required></label>
     <label>Peso (kg)<input id="q-w" type="number" inputmode="decimal" step="0.1" min="35" max="200" value="${p.weight_kg ?? ''}" required></label></div></fieldset>
-   <fieldset><legend>4 · ¿Qué días puedes entrenar?</legend><p class="muted">Marca tus días de entreno; los demás serán de descanso. Puedes cambiarlo cuando quieras.</p>${dayPicker('q-day', p.training_days ?? [1, 2, 4, 6])}</fieldset>
-   <fieldset><legend>5 · Tu semana deportiva (opcional)</legend><p class="muted">Actividades que ya haces cada semana y que no cambian: barre los lunes, hockey martes y jueves de 20:00 a 21:00… Se tendrán en cuenta al planificar.</p>${routineEditor(p.routine)}</fieldset>
+   <fieldset><legend>4. ¿Qué días puedes entrenar?</legend><p class="muted">Marca tus días de entreno; los demás serán de descanso. Puedes cambiarlo cuando quieras.</p>${dayPicker('q-day', p.training_days ?? [1, 2, 4, 6])}</fieldset>
+   <fieldset><legend>5. Tu semana deportiva (opcional)</legend><p class="muted">Actividades que ya haces cada semana y que no cambian: barre los lunes, hockey martes y jueves de 20:00 a 21:00… Se tendrán en cuenta al planificar.</p>${routineEditor(p.routine)}</fieldset>
    <button class="btn primary" type="submit">${edit ? 'Guardar' : 'Empezar'}</button>${edit ? '<button class="btn" type="button" id="q-cancel">Cancelar</button>' : ''}
   </form></main>`;
   $('#q-cancel')?.addEventListener('click', () => render());
@@ -171,8 +171,8 @@ const goalOptions = (sel) => `<optgroup label="Oposición">${Object.entries(GOAL
 async function viewTeam() {
   const now = todayISO(), to = addDays(now, 14);
   const allReq = await db.pending(), pend = allReq.filter((p) => p.status === 'pending'), rej = allReq.filter((p) => p.status === 'rejected');
-  const reqs = pend.length ? `<h2 class="sec">Solicitudes de acceso</h2><section class="list">${pend.map((p) => `<div class="card req"><div><b>${esc(p.name || p.email)}</b><small class="muted">${esc(p.email)} · ${dShort(p.created_at.slice(0, 10))}</small></div>
-    ${p.onboarded ? `<p class="muted q-sum">${esc([GOALS[p.goal]?.name, LEVELS[p.level]?.[0], p.sex, p.birth_year ? `${new Date().getFullYear() - p.birth_year} años` : null, p.height_cm ? `${p.height_cm} cm` : null, p.weight_kg ? `${p.weight_kg} kg` : null, p.training_days?.length ? `entrena ${daysTxt(p.training_days)}` : p.days_per_week ? `${p.days_per_week} días/semana` : null].filter(Boolean).join(' · '))}</p>` : '<p class="muted">Aún no ha rellenado el cuestionario.</p>'}
+  const reqs = pend.length ? `<h2 class="sec">Solicitudes de acceso</h2><section class="list">${pend.map((p) => `<div class="card req"><div><b>${esc(p.name || p.email)}</b><small class="muted">${esc(p.email)}, ${dShort(p.created_at.slice(0, 10))}</small></div>
+    ${p.onboarded ? `<p class="muted q-sum">${esc([GOALS[p.goal]?.name, LEVELS[p.level]?.[0], p.sex, p.birth_year ? `${new Date().getFullYear() - p.birth_year} años` : null, p.height_cm ? `${p.height_cm} cm` : null, p.weight_kg ? `${p.weight_kg} kg` : null, p.training_days?.length ? `entrena ${daysTxt(p.training_days)}` : p.days_per_week ? `${p.days_per_week} días/semana` : null].filter(Boolean).join(', '))}</p>` : '<p class="muted">Aún no ha rellenado el cuestionario.</p>'}
     <label>Objetivo<select id="goal-${p.id}">${goalOptions(p.goal ?? 'aena_h')}</select></label><div class="row"><button class="btn primary" data-act="approve" data-uid="${p.id}">Aprobar</button><button class="btn danger-t" data-act="reject" data-uid="${p.id}">Rechazar</button><button class="btn danger-t" data-act="delAccount" data-uid="${p.id}" data-name="${esc(p.email)}">Eliminar</button></div></div>`).join('')}</section>` : '';
   const rejs = rej.length ? `<details class="pad rej"><summary>Accesos rechazados (${rej.length})</summary><ul class="ctl">${rej.map((p) => `<li><div><b>${esc(p.name || p.email)}</b><small>${esc(p.email)}</small></div><div></div><button class="btn danger-t" data-act="delAccount" data-uid="${p.id}" data-name="${esc(p.email)}">Eliminar</button></li>`).join('')}</ul></details>` : '';
   const cards = await Promise.all(athletes.map(async (a) => {
@@ -180,10 +180,10 @@ async function viewTeam() {
     const sm = summary(tests, controls, now, a.exam_date), next = sessions.find((s) => s.status === 'planned');
     const r = readiness(well, now), w = weekly(acts, now), G = goalOf(a), E = G.kind === 'endurance' ? endurance(a.goal, acts, now, a.exam_date) : null;
     const left = a.exam_date ? days(now, a.exam_date) : null;
-    return `<button class="card athlete" data-open="${a.id}"><div class="a-top"><div><b>${esc(a.name)}</b><small>${esc(a.exam_name || G.name)}${a.level ? ` · ${LEVELS[a.level][0].toLowerCase()}` : ''}${left != null ? ` · ${left} días` : ''}</small></div>${E ? `<span class="pill">${hms(E.totalProj ?? E.total)}</span>` : `<span class="pill t-${tone(sm.avg)}">${sm.avg != null ? n1(sm.avg) : '—'}</span>`}</div>
+    return `<button class="card athlete" data-open="${a.id}"><div class="a-top"><div><b>${esc(a.name)}</b><small>${esc(a.exam_name || G.name)}${a.level ? `, ${LEVELS[a.level][0].toLowerCase()}` : ''}${left != null ? `, ${left} días` : ''}</small></div>${E ? `<span class="pill">${hms(E.totalProj ?? E.total)}</span>` : `<span class="pill t-${tone(sm.avg)}">${sm.avg != null ? n1(sm.avg) : '—'}</span>`}</div>
      ${E ? '' : `<div class="mini-bars">${sm.rows.map((r) => `<i class="t-${tone(r.l?.nota)}" style="height:${r.l?.nota != null ? Math.max(8, (Math.min(10, r.l.nota) - 4) / 6 * 100) : 8}%" title="${esc(r.t.name)}"></i>`).join('')}</div>`}
-     ${r || w.base ? `<p class="a-state">${r ? `<span class="r-dot v-${r.verdict}"></span>${esc(r.text)}${r.stale ? ` (${dShort(r.date)})` : ''}` : ''}${w.base ? `<span class="muted"> · ${Math.round(w.current.minutes)} min esta semana (${paceVs(w)} % de lo habitual a estas alturas)</span>` : ''}</p>` : ''}
-     <p class="muted">${E ? esc(E.conclusions[0]?.text ?? 'Sin datos del reloj todavía') : sm.weakest ? `Prioridad: ${esc(sm.weakest.t.name)} (${n1(sm.weakest.l.nota)}) · último control` : 'Sin controles todavía'}${next ? ` · Próxima: ${esc(next.name)} (${dShort(next.date)})` : ''}</p>${a.user_id ? '' : '<p class="tag">Aún no ha entrado</p>'}</button>`;
+     ${r || w.base ? `<p class="a-state">${r ? `<span class="r-dot v-${r.verdict}"></span>${esc(r.text)}${r.stale ? ` (${dShort(r.date)})` : ''}` : ''}${w.base ? `<span class="muted">, ${Math.round(w.current.minutes)} min esta semana (${paceVs(w)} % de lo habitual a estas alturas)</span>` : ''}</p>` : ''}
+     <p class="muted">${E ? esc(E.conclusions[0]?.text ?? 'Sin datos del reloj todavía') : sm.weakest ? `Prioridad: ${esc(sm.weakest.t.name)} (${n1(sm.weakest.l.nota)}), último control` : 'Sin controles todavía'}${next ? `, Próxima: ${esc(next.name)} (${dShort(next.date)})` : ''}</p>${a.user_id ? '' : '<p class="tag">Aún no ha entrado</p>'}</button>`;
   }));
   return reqs + rejs + `<header class="top"><h1>Equipo</h1>${modeSwitch()}<button class="icon-btn" data-act="newAthlete" aria-label="Añadir deportista">${icon('plus')}</button></header>
   <section class="list">${cards.join('') || '<p class="muted pad">Añade tu primer deportista con el botón +. Puedes añadirte a ti mismo con tu email.</p>'}</section>`;
@@ -208,13 +208,13 @@ function muscleState(sessions, acts, now) {
   return M.state(M.dailyLoads({ sessions: sess, activities: acts, sets }), now);
 }
 const ready = (r) => !r ? `<section class="card ready none"><h2>Estado de hoy</h2><p class="muted">Sin datos del reloj todavía.</p></section>` :
-  `<section class="card ready v-${r.verdict}"><div class="r-top"><span class="r-dot"></span><div><h2>${esc(r.text)}</h2><p class="muted">${r.stale ? `Último dato del reloj: ${dShort(r.date)}` : 'Según tu noche'}${r.sleepH ? ` · ${n1(r.sleepH)} h de sueño` : ''}</p></div></div>
+  `<section class="card ready v-${r.verdict}"><div class="r-top"><span class="r-dot"></span><div><h2>${esc(r.text)}</h2><p class="muted">${r.stale ? `Último dato del reloj: ${dShort(r.date)}` : 'Según tu noche'}${r.sleepH ? `, ${n1(r.sleepH)} h de sueño` : ''}</p></div></div>
    <ul class="r-why">${r.reasons.map((x) => `<li>${esc(cap(x))}</li>`).join('')}</ul></section>`;
 // La semana en curso está a medias: se compara con la parte proporcional de tu semana media (lunes = 1/7, domingo = 7/7).
 const paceVs = (w) => { if (!w.base) return null; const part = (days(w.current.from, todayISO()) + 1) / 7; return Math.round((w.current.minutes / (w.base * part)) * 100); };
 function weekBars(w) {
   const max = Math.max(1, ...w.weeks.map((x) => x.minutes)), vs = paceVs(w);
-  return `<section class="card"><div class="w-top"><h2>Carga semanal</h2><p class="muted">${Math.round(w.current.minutes)} min esta semana${vs != null ? ` · ${vs} % de lo habitual a estas alturas` : ''}</p></div>
+  return `<section class="card"><div class="w-top"><h2>Carga semanal</h2><p class="muted">${Math.round(w.current.minutes)} min esta semana${vs != null ? `, ${vs} % de lo habitual a estas alturas` : ''}</p></div>
    <div class="wbars">${w.weeks.map((x, i) => `<div class="wb${i === w.weeks.length - 1 ? ' now' : ''}" title="${dShort(x.from)}: ${Math.round(x.minutes)} min, ${x.n} actividades"><i style="height:${Math.max(3, (x.minutes / max) * 100)}%"></i><span>${dShort(x.from).split(' ')[0]}</span></div>`).join('')}</div>
    ${w.base ? `<p class="foot">Media de las semanas anteriores: ${Math.round(w.base)} min. Datos del reloj (Garmin).</p>` : '<p class="foot">Sin actividades del reloj.</p>'}</section>`;
 }
@@ -234,7 +234,7 @@ async function viewAthlete() {
   const subs = [['hoy', 'Hoy'], ['prev', 'Previsión'], ...(coach ? [['cal', 'Calendario']] : []), ...(G.kind === 'tests' ? [['ctl', 'Controles']] : []), ...(coach ? [['tests', G.kind === 'tests' ? 'Pruebas' : 'Objetivo']] : [])];
   if (!subs.some(([k]) => k === S.sub)) S.sub = 'hoy';
   const now = todayISO();
-  const head = `<header class="top">${coach ? `<button class="icon-btn" data-nav="home" aria-label="Volver al equipo">${icon('back')}</button>` : ''}<div class="grow"><h1>${esc(own ? 'Hoy' : a.name)}</h1><small class="muted">${esc(cap(dLong(now)))} · ${esc(a.exam_name || G.name)}</small></div>${own ? modeSwitch() : ''}</header>
+  const head = `<header class="top">${coach ? `<button class="icon-btn" data-nav="home" aria-label="Volver al equipo">${icon('back')}</button>` : ''}<div class="grow"><h1>${esc(own ? 'Hoy' : a.name)}</h1><small class="muted">${esc(cap(dLong(now)))}, ${esc(a.exam_name || G.name)}</small></div>${own ? modeSwitch() : ''}</header>
   <div class="seg">${subs.map(([k, l]) => `<button data-sub="${k}" aria-selected="${S.sub === k}">${l}</button>`).join('')}</div>`;
   if (S.sub === 'cal') return head + (await calendarFor([a], canEdit));
   if (S.sub === 'ctl') return head + (await controlsFor(a));
@@ -248,11 +248,11 @@ async function viewAthlete() {
   const concl = D.end ? D.end.conclusions.slice(0, 3).map((c) => `<p><span class="dot ${c.level}"></span>${esc(c.text)}</p>`).join('')
     : prio ? `<p><span class="dot watch"></span><b>Prioridad:</b> ${esc(prio.name)} (${n1(Math.min(10, prio.now))}).</p>` : D.sm.weakest ? `<p><span class="dot watch"></span><b>Prioridad:</b> ${esc(D.sm.weakest.t.name)} (${n1(D.sm.weakest.l.nota)}).</p>` : '';
   const stale = G.kind === 'tests' && D.sm.stale.length ? `<p><span class="dot"></span><b>Toca medir:</b> ${esc(D.sm.stale.map((r) => r.t.name.toLowerCase()).join(', '))}.</p>` : '';
-  return head + `<section class="hero card"><div><p class="muted">${esc(a.exam_name || G.name)}</p><b class="huge">${left != null ? left : '—'}</b><p class="muted">días${a.exam_date ? ` · ${dShort(a.exam_date)}${a.exam_date_confirmed ? '' : ' (provisional)'}` : ' · sin fecha'}</p></div>
+  return head + `<section class="hero card"><div><p class="muted">${esc(a.exam_name || G.name)}</p><b class="huge">${left != null ? left : '—'}</b><p class="muted">días${a.exam_date ? `, ${dShort(a.exam_date)}${a.exam_date_confirmed ? '' : ' (provisional)'}` : ', sin fecha'}</p></div>
    <div class="avg">${D.end ? `<span>Previsión hoy</span><b>${hms(D.end.total)}</b>` : `<span>Nota de hoy</span><b>${h?.now != null ? n1(h.now) : '—'}</b>${h?.exam != null ? `<small class="muted">al examen ${n1(h.exam)}</small>` : ''}`}</div></section>
   ${ready(readiness(D.well, now))}
   ${concl || stale ? `<section class="card concl">${concl}${stale}<button class="link" data-sub="prev">Ver previsión completa</button></section>` : ''}
-  <h2 class="sec">Lo siguiente</h2><section class="card">${next.length ? `<ul class="agenda">${next.map((s) => `<li data-act="editSession" data-id="${s.id}" data-aid="${a.id}"><time>${s.date === now ? 'Hoy' : s.date === addDays(now, 1) ? 'Mañana' : cap(dShort(s.date))}${s.time ? ' · ' + esc(s.time) : ''}</time><b>${esc(s.name)}</b></li>`).join('')}</ul>` : '<p class="muted">Nada planificado.</p>'}
+  <h2 class="sec">Lo siguiente</h2><section class="card">${next.length ? `<ul class="agenda">${next.map((s) => `<li data-act="editSession" data-id="${s.id}" data-aid="${a.id}"><time>${s.date === now ? 'Hoy' : s.date === addDays(now, 1) ? 'Mañana' : cap(dShort(s.date))}${s.time ? ', ' + esc(s.time) : ''}</time><b>${esc(s.name)}</b></li>`).join('')}</ul>` : '<p class="muted">Nada planificado.</p>'}
    ${coach ? `<div class="row act-row"><button class="btn claude" data-act="proposeWeek" data-aid="${a.id}">Proponer planificación</button></div>` : ''}
    ${canEdit ? `<div class="row act-row"><button class="btn primary" data-act="newSession" data-date="${now}">${icon('plus')} Planificar sesión</button>${G.kind === 'tests' ? `<button class="btn" data-act="newControl" data-aid="${a.id}">Registrar control</button>` : ''}</div>` : ''}</section>
   <h2 class="sec">${own ? 'Tu cuerpo' : 'Su cuerpo'}</h2><section class="card">${ms ? MU().render(ms) : '<p class="muted">No se pudo cargar la silueta.</p>'}</section>
@@ -282,36 +282,35 @@ function conoceView(a, D) {
   const m = D.m, h = headline(D), ts = ['endurance', 'pull', 'bench', 'rope', 'speed', 'flex'].map((id) => m.tests[id]).filter(Boolean);
   const testOf = (id) => D.tests.find((t) => t.key === id) ?? { unit: m.tests[id]?.unit, key: id };
   const fmt = (id, v) => fmtValue(testOf(id), v);
-  const card = (t) => {
+  // Hoja de resultados: una fila por prueba; el detalle se despliega.
+  const row = (t) => {
     const e = t.est, p = t.proj;
-    if (!e) return `<div class="card pv"><div class="tc-top"><h3>${esc(t.name)}</h3><span class="pill">—</span></div><p class="muted">Sin datos: haz un control o anota series.</p></div>`;
-    const st = Number.isFinite(e.slope) ? slopeTxt(testOf(t.id), e.slope) : null;
-    return `<div class="card pv t-${tone(t.now)}"><div class="tc-top"><h3>${esc(t.name)}</h3><span class="pill">${n1(Math.min(10, t.now))}</span></div>
-    <div class="pv-nums"><div><span>Hoy</span><b>${esc(fmt(t.id, e.value))}</b><small>entre ${esc(fmt(t.id, e.lo))} y ${esc(fmt(t.id, e.hi))}</small></div><div><span>Al examen</span><b>${t.exam != null ? n1(Math.min(10, t.exam)) : '—'}</b><small>${p?.onTrack === true ? 'al ritmo del 10' : p?.onTrack === false ? 'por debajo del ritmo' : 'sin tendencia firme'}</small></div></div>
-    <div class="micro">${p?.onTrack === true ? '<span class="up">▲ al ritmo del 10</span>' : p?.onTrack === false ? '<span class="down">▼ por debajo del ritmo</span>' : '<span class="flat">sin tendencia firme</span>'}<span>${e.n} evidencias</span>${e.lastControl ? `<span>control ${dShort(e.lastControl.date ?? e.lastControl)}</span>` : ''}</div>
-    <div><div class="bar"><i style="width:${Math.max(0, Math.min(100, (Math.min(10, t.now) - 5) / 5 * 100))}%"></i></div><div class="bar-lbl"><span>5</span><span>meta ${esc(fmt(t.id, t.max))}</span><span>10</span></div></div>
-    <ul class="pv-why"><li><b>Evidencias:</b> ${e.n} (${esc(e.kinds.join(', ').toLowerCase())})${e.lastControl ? `; último control el ${dShort(e.lastControl.date ?? e.lastControl)}` : ''}.</li>
-     <li><b>Tendencia:</b> ${st ? `${st}${e.firm ? '' : ' (solo de series: indicio)'}` : 'faltan evidencias en el tiempo'}.</li>
-     ${p && Number.isFinite(p.need) && p.need ? `<li><b>Para el 10:</b> necesitas ${esc(slopeTxt(testOf(t.id), p.need))}.</li>` : ''}
-     ${e.bias ? `<li><b>Corrección aprendida:</b> ${e.bias > 0 ? '+' : ''}${n1(e.bias * 100)} % (lo que se ha desviado en tus controles).</li>` : ''}</ul></div>`;
+    if (!e) return `<details class="sb"><summary><span class="sb-name">${esc(t.name)}</span><span class="sb-now">—</span><span class="sb-trend"></span><span class="sb-meter"></span><span class="sb-grade">—</span></summary><p class="sb-more muted">Sin datos: haz un control o anota series.</p></details>`;
+    const st = Number.isFinite(e.slope) ? slopeTxt(testOf(t.id), e.slope) : null, pct = Math.max(0, Math.min(100, (Math.min(10, t.now) - 5) / 5 * 100));
+    const trend = p?.onTrack === true ? '<span class="tr up" title="Al ritmo del 10">▲</span>' : p?.onTrack === false ? '<span class="tr down" title="Por debajo del ritmo">▼</span>' : '<span class="tr flat" title="Sin tendencia firme">–</span>';
+    return `<details class="sb t-${tone(t.now)}"><summary><span class="sb-name">${esc(t.name)}</span><span class="sb-now">${esc(fmt(t.id, e.value))}</span>${trend}<span class="sb-meter"><i style="width:${pct}%"></i></span><span class="sb-grade"><b>${n1(Math.min(10, t.now))}</b>${t.exam != null && Math.abs(t.exam - t.now) > 0.05 ? `<small>→ ${n1(Math.min(10, t.exam))}</small>` : ''}</span></summary>
+    <dl class="sb-more"><div><dt>Rango</dt><dd>${esc(fmt(t.id, e.lo))} a ${esc(fmt(t.id, e.hi))}</dd></div><div><dt>Meta del 10</dt><dd>${esc(fmt(t.id, t.max))}</dd></div><div><dt>Tendencia</dt><dd>${st ? `${st}${e.firm ? '' : ' (indicio)'}` : 'sin medir'}</dd></div>${p && Number.isFinite(p.need) && p.need ? `<div><dt>Necesitas</dt><dd>${esc(slopeTxt(testOf(t.id), p.need))}</dd></div>` : ''}<div><dt>Evidencias</dt><dd>${e.n}: ${esc(e.kinds.join(', ').toLowerCase())}</dd></div>${e.lastControl ? `<div><dt>Último control</dt><dd>${dShort(e.lastControl.date ?? e.lastControl)}</dd></div>` : ''}${e.bias ? `<div><dt>Corrección</dt><dd>${e.bias > 0 ? '+' : ''}${n1(e.bias * 100)} %</dd></div>` : ''}</dl></details>`;
   };
   const checks = m.checks.slice(-6).reverse();
   const R = m.ridge, fs = (R?.active ? R.effects.filter((f) => Math.abs(f.delta) >= 1) : m.factors.all).filter((f) => f.delta !== null && Math.abs(f.delta) >= (R?.active ? 1 : 2));
   const help = fs.filter((f) => f.delta > 0).sort((x, y) => y.delta - x.delta).slice(0, 4), hurt = fs.filter((f) => f.delta < 0).sort((x, y) => x.delta - y.delta).slice(0, 4);
-  const chip = (f, good) => `<li class="${good ? 'up' : 'down'}"><b>${good ? '▲' : '▼'} ${esc(f.label)}</b> <span class="muted">${n1(Math.abs(f.delta), 0)} %${R?.active ? '' : ' · indicio'}</span></li>`;
-  const rc = runChecks(D.acts, D.controls);
-  const rcHtml = rc.length ? `<section class="card learn"><h2>Comprobación con tus controles de 1500 m</h2><p>Con solo lo que había antes de cada control, tus entrenos del reloj predecían este tiempo. Así se comprueba que el aprendizaje funciona con datos reales, no con supuestos.</p>
-    <table class="bt"><thead><tr><th>Control</th><th>Predicho</th><th>Hiciste</th><th>Error</th></tr></thead><tbody>${rc.map((c) => `<tr><td>${dShort(c.date)}</td><td>${hms(c.pred)}</td><td>${hms(c.actual)}</td><td class="${Math.abs(c.err) <= 0.03 ? 'ok' : 'no'}">${c.err > 0 ? '+' : ''}${n1(c.err * 100)} %</td></tr>`).join('')}</tbody></table>
-    <p class="foot">Último: exponente de fatiga ${rc.at(-1).k.k.toLocaleString('es-ES', { maximumFractionDigits: 3 })}${rc.at(-1).k.learned ? ' (aprendido)' : ' (general)'} · las series se corrigen ×${rc.at(-1).rep.f.toLocaleString('es-ES', { maximumFractionDigits: 3 })}${rc.at(-1).rep.learned ? ` (aprendido de ${rc.at(-1).rep.n} comparaciones)` : ' (por defecto)'} · base: ${(rc.at(-1).from.d / 1000).toLocaleString('es-ES', { maximumFractionDigits: 2 })} km en ${hms(rc.at(-1).from.t)} del ${dShort(rc.at(-1).from.date)}.</p></section>` : '';
-  return `<section class="hero card"><div><p class="muted">Previsión al examen${a.exam_date ? ` · faltan ${days(D.now, a.exam_date)} días` : ''}</p><b class="huge">${h?.exam != null ? n1(h.exam) : '—'}</b><p class="muted">nota media prevista · hoy ${h?.now != null ? n1(h.now) : '—'}</p></div></section>
-  ${rcHtml}
-  <section class="card learn"><h2>Cómo aprende Sensei</h2>
-   <p>Tu nivel de cada prueba es una media ponderada de tus evidencias: controles (lo que más pesa), equivalencias y series cortas de entreno, con más peso a lo reciente. Aprende tu curva en 30 s de tus parciales y cuánto pesan las series según lo que han acertado. Hacia el examen solo cuenta la mitad de una tendencia medida, y un control real manda sobre todo lo demás.</p>
-   <div class="learn-nums"><div><span>Comprobaciones</span><b>${m.checks.length}</b><small>previsto frente a hecho</small></div><div><span>Peso de las series</span><b>${n1(m.weights.seriesW)}</b><small>${m.weights.learned ? `aprendido en ${m.weights.n} comprobaciones` : `por defecto (aprende con 3; llevas ${m.weights.n})`}</small></div><div><span>Sesiones analizadas</span><b>${m.counts.runs + m.counts.strength}</b><small>${m.counts.runs} de carrera · ${m.counts.strength} de fuerza</small></div></div>
-   ${checks.length ? `<details><summary>¿Acierta? Últimas comprobaciones</summary><table class="bt"><thead><tr><th>Prueba</th><th>Preveía</th><th>Hiciste</th><th>Error</th></tr></thead><tbody>${checks.map((c) => { const t = m.tests[c.test]; const better = t.max > t.min ? c.err > 0 : c.err < 0; return `<tr><td>${esc(t.name)} · ${dShort(c.date)}</td><td>${esc(fmt(c.test, c.pred))}</td><td>${esc(fmt(c.test, c.actual))}</td><td class="${Math.abs(c.err) <= 0.03 ? 'ok' : better ? 'up' : 'no'}">${n1(Math.abs(c.err) * 100)} % ${better ? 'mejor' : 'peor'}</td></tr>`; }).join('')}</tbody></table></details>` : ''}
+  const chip = (f, good) => `<li class="${good ? 'up' : 'down'}"><b>${good ? '▲' : '▼'} ${esc(f.label)}</b> <span class="muted">${n1(Math.abs(f.delta), 0)} %</span></li>`;
+  const rc = runChecks(D.acts, D.controls), last = rc.at(-1);
+  const left = a.exam_date ? days(D.now, a.exam_date) : null;
+  return `<section class="board">
+    <div class="board-main"><span class="board-k">Nota prevista al examen</span><b class="huge">${h?.exam != null ? n1(h.exam) : '—'}</b><span class="board-sub">Hoy ${h?.now != null ? n1(h.now) : '—'} de 10</span></div>
+    ${left != null ? `<div class="board-side"><b class="mid">${left}</b><span>días para el ${dShort(a.exam_date)}</span></div>` : ''}
   </section>
-  ${!R?.active ? `<section class="card learn"><h2>Lo que he aprendido de ti</h2><p class="muted">Todavía aprendiendo: con ${m.counts.runs + m.counts.strength} sesiones medidas (series y controles) las diferencias por sueño, VFC o doble sesión aún no son fiables${R?.need ? `; hacen falta ${R.need}` : ''}. Se mostrarán aquí cuando lo sean.</p></section>` : help.length || hurt.length ? `<section class="card learn"><h2>Lo que he aprendido de ti</h2><ul class="factors">${help.map((f) => chip(f, true)).join('')}${hurt.map((f) => chip(f, false)).join('')}</ul><p class="foot">Cómo rindes en series y controles según el contexto (sueño, VFC, doble sesión, piernas los días antes…). ${R?.active ? 'Patrones con datos suficientes.' : 'Con pocos datos: tómalo como indicio.'}</p></section>` : ''}
-  <section class="pv-grid">${ts.map(card).join('')}</section>`;
+  <section class="block"><div class="sb-head"><span>Prueba</span><span>Hoy</span><span></span><span>Camino al 10</span><span>Nota</span></div>${ts.map(row).join('')}<p class="foot">▲ al ritmo del 10, ▼ por debajo del ritmo, – sin tendencia firme. Toca una prueba para ver el detalle.</p></section>
+  ${last ? `<section class="block"><h2 class="sec">¿Acierta con datos reales?</h2>
+    <div class="proof"><div><span>Tu 1500 m del ${dShort(last.date)}</span><b class="mid">${hms(last.actual)}</b></div><div><span>Lo que predecían tus entrenos antes</span><b class="mid">${hms(last.pred)}</b></div><div><span>Error</span><b class="mid ${Math.abs(last.err) <= 0.03 ? 'ok' : 'no'}">${last.err > 0 ? '+' : ''}${n1(last.err * 100)} %</b></div></div>
+    <p class="foot">Aprendido de tus datos: pierdes ritmo al alargar con un exponente de ${last.k.k.toLocaleString('es-ES', { maximumFractionDigits: 3 })}${last.k.learned ? '' : ' (general)'} y tus series se corrigen ×${last.rep.f.toLocaleString('es-ES', { maximumFractionDigits: 2 })}${last.rep.learned ? ` (${last.rep.n} comparaciones)` : ''}.</p></section>` : ''}
+  <section class="block"><h2 class="sec">Cómo aprende</h2>
+   <div class="stats"><div><b class="mid">${m.checks.length}</b><span>previsiones comprobadas</span></div><div><b class="mid">${m.counts.runs + m.counts.strength}</b><span>sesiones medidas</span></div><div><b class="mid">${n1(m.weights.seriesW)}</b><span>peso de las series${m.weights.learned ? '' : ' (por defecto)'}</span></div></div>
+   ${checks.length ? `<details><summary>Últimas comprobaciones</summary><table class="bt"><thead><tr><th>Prueba</th><th>Preveía</th><th>Hiciste</th><th>Error</th></tr></thead><tbody>${checks.map((c) => { const t = m.tests[c.test]; const better = t.max > t.min ? c.err > 0 : c.err < 0; return `<tr><td>${esc(t.name)}, ${dShort(c.date)}</td><td>${esc(fmt(c.test, c.pred))}</td><td>${esc(fmt(c.test, c.actual))}</td><td class="${Math.abs(c.err) <= 0.03 ? 'ok' : better ? 'up' : 'no'}">${n1(Math.abs(c.err) * 100)} % ${better ? 'mejor' : 'peor'}</td></tr>`; }).join('')}</tbody></table></details>` : ''}
+   <details><summary>Cómo se calcula</summary><p class="muted">El nivel de cada prueba es una media ponderada de controles (lo que más pesa), equivalencias y series cortas, con más peso a lo reciente. Aprende tu curva en 30 s de tus parciales y cuánto valen tus series según lo que han acertado. Hacia el examen solo cuenta la mitad de una tendencia medida; un control real manda sobre todo lo demás.</p></details>
+   ${R?.active && (help.length || hurt.length) ? `<h3 class="sub">Lo que te afecta</h3><ul class="factors">${help.map((f) => chip(f, true)).join('')}${hurt.map((f) => chip(f, false)).join('')}</ul>` : `<p class="foot">Cuando haya ${R?.need ?? 20} sesiones medidas verás aquí qué te ayuda y qué te penaliza (sueño, VFC, doble sesión…). Llevas ${m.counts.runs + m.counts.strength}.</p>`}
+  </section>`;
 }
 
 // ── Previsión para pruebas a medida (sin el motor de AENA): último control y tendencia, comprobada ──
@@ -331,7 +330,7 @@ function previsionFor(a, D) {
     <div class="pv-nums"><div><span>Ahora</span><b>${esc(fmtValue(t, l.value))}</b><small>${l.estimated ? 'estimado' : 'control'} del ${dShort(l.date)}</small></div><div><span>Al examen</span><b>${l.examNota != null ? n1(Math.min(10, l.examNota)) : '—'}</b><small>${st && l.examNota > l.nota + 0.05 ? 'con la mitad de tu tendencia' : 'sin mejora demostrada'}</small></div></div>
     ${spark(t, l.history)}<ul class="pv-why"><li><b>Tendencia:</b> ${st ?? 'hacen falta 2 controles separados 2 semanas'}.</li><li><b>Acierto:</b> ${bt.rows.length ? `error medio ${n1(bt.mae)} puntos en ${bt.rows.length} comprobaciones` : 'aún sin comprobar'}.</li></ul></div>`;
   }).join('');
-  return `<section class="hero card"><div><p class="muted">Previsión al examen</p><b class="huge">${h?.exam != null ? n1(h.exam) : '—'}</b><p class="muted">nota media prevista · ahora ${h?.now != null ? n1(h.now) : '—'}</p></div></section><section class="pv-grid">${cards}</section>`;
+  return `<section class="hero card"><div><p class="muted">Previsión al examen</p><b class="huge">${h?.exam != null ? n1(h.exam) : '—'}</b><p class="muted">nota media prevista, ahora ${h?.now != null ? n1(h.now) : '—'}</p></div></section><section class="pv-grid">${cards}</section>`;
 }
 
 // ── Previsión para pruebas de resistencia: sin controles, distancia a distancia desde el reloj ──
@@ -340,14 +339,14 @@ function enduranceView(a, D) {
   const leg = (l) => {
     const pts = l.series, chart = pts.length >= 2 ? (() => { const ys = pts.map((p) => p.eq), y0 = Math.min(...ys), y1 = Math.max(...ys), X = (i) => 4 + (i / (pts.length - 1)) * 232, Y = (y) => 6 + ((y - y0) / (y1 - y0 || 1)) * 46;
       return `<svg class="spark" viewBox="0 0 240 58" role="img" aria-label="Evolución del equivalente"><polyline points="${pts.map((p, i) => `${X(i)},${Y(p.eq)}`).join(' ')}"/>${pts.map((p, i) => `<circle cx="${X(i)}" cy="${Y(p.eq)}" r="2.6"><title>${dShort(p.date)}: ${hms(p.eq)}</title></circle>`).join('')}</svg>`; })() : '';
-    return `<div class="card pv"><div class="tc-top"><h3>${SPORT[l.sport]} · ${(l.D / 1000).toLocaleString('es-ES', { maximumFractionDigits: 3 })} km</h3><span class="pill">${l.now ? hms(l.now.eq) : '—'}</span></div>
+    return `<div class="card pv"><div class="tc-top"><h3>${SPORT[l.sport]}, ${(l.D / 1000).toLocaleString('es-ES', { maximumFractionDigits: 3 })} km</h3><span class="pill">${l.now ? hms(l.now.eq) : '—'}</span></div>
     ${l.now ? `<div class="pv-nums"><div><span>Hoy</span><b>${hms(l.now.eq)}</b><small>${esc(paceTxt(l.sport, l.now.eq, l.D))}</small></div><div><span>El día de la prueba</span><b>${hms(l.proj)}</b><small>${l.proj < l.now.eq - 1 ? 'con la mitad de tu mejora medida' : 'sin mejora demostrada'}</small></div></div>${chart}
     <ul class="pv-why"><li><b>Sale de:</b> ${esc(l.now.from.name || 'actividad')} del ${dShort(l.now.from.date)} (${(l.now.from.d / 1000).toLocaleString('es-ES', { maximumFractionDigits: 2 })} km en ${hms(l.now.from.t)}${l.now.from.src === 'tramo' ? ', mejor tramo' : ''}).</li>
      <li><b>Tu exponente de fatiga:</b> ${l.k.k.toLocaleString('es-ES', { maximumFractionDigits: 3 })} ${l.k.learned ? `(aprendido de ${l.k.n} distancias)` : `(general; aprende con 3 distancias, tienes ${l.k.n})`}.</li>
-     <li><b>Volumen:</b> ${l.weekKm.toLocaleString('es-ES', { maximumFractionDigits: 1 })} km/semana y ${l.weekN.toLocaleString('es-ES', { maximumFractionDigits: 1 })} sesiones${l.target ? ` (referencia: ${l.target} km)` : ''} · más larga en 6 semanas: ${(l.longest / 1000).toLocaleString('es-ES', { maximumFractionDigits: 1 })} km.</li></ul>`
+     <li><b>Volumen:</b> ${l.weekKm.toLocaleString('es-ES', { maximumFractionDigits: 1 })} km/semana y ${l.weekN.toLocaleString('es-ES', { maximumFractionDigits: 1 })} sesiones${l.target ? ` (referencia: ${l.target} km)` : ''}, más larga en 6 semanas: ${(l.longest / 1000).toLocaleString('es-ES', { maximumFractionDigits: 1 })} km.</li></ul>`
       : `<p class="muted">Sin esfuerzos recientes de al menos ${(l.D * 0.25 / 1000).toLocaleString('es-ES', { maximumFractionDigits: 1 })} km en las últimas 6 semanas.</p>`}</div>`;
   };
-  return `<section class="hero card"><div><p class="muted">${esc(G.name)}${a.exam_date ? ` · faltan ${days(D.now, a.exam_date)} días` : ''}</p><b class="huge">${hms(E.totalProj ?? E.total)}</b><p class="muted">tiempo previsto el día de la prueba · hoy ${hms(E.total)}</p></div></section>
+  return `<section class="hero card"><div><p class="muted">${esc(G.name)}${a.exam_date ? `, faltan ${days(D.now, a.exam_date)} días` : ''}</p><b class="huge">${hms(E.totalProj ?? E.total)}</b><p class="muted">tiempo previsto el día de la prueba, hoy ${hms(E.total)}</p></div></section>
   <section class="card learn"><h2>Cómo se calcula</h2>
    <p>Sin controles: cada actividad del reloj es una medida. Para cada segmento se toma tu mejor esfuerzo de las últimas 6 semanas y se lleva a la distancia de la prueba con tu propio exponente de fatiga, aprendido de cómo se te cae el ritmo al alargar la distancia. ${G.legs.length > 1 ? 'Para el total se añaden aguas abiertas (+5 % nadando), un ritmo sostenible en bici, correr después de la bici y las transiciones.' : ''} Hacia la prueba solo cuenta la mitad de una mejora medida, y como mucho un 3 % al mes.</p>
    <div class="learn-nums"><div><span>Comprobaciones</span><b>${E.checks.length}</b><small>previsto a 4 semanas frente a medido</small></div><div><span>Error medio</span><b>${E.mae != null ? n1(E.mae * 100) + ' %' : '—'}</b><small>del tiempo</small></div></div></section>
@@ -368,8 +367,8 @@ async function calendarFor(list, canEdit) {
     const d = addDays(from, i), wd = i + 1, xs = all.filter((s) => s.date === d).sort((a, b) => (a.time ?? '').localeCompare(b.time ?? ''));
     const fixed = list.flatMap((a) => (a.routine ?? []).filter((r) => (r.days ?? []).includes(wd)).map((r) => ({ ...r, who: a }))).sort((x, y) => (x.start ?? '').localeCompare(y.start ?? ''));
     return `<div class="day${d === now ? ' today' : ''}"><div class="day-h"><b>${cap(new Date(d + 'T12:00:00').toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric' }).replace('.', ''))}</b>${canEdit ? `<button class="add" data-act="newSession" data-date="${d}" aria-label="Añadir sesión el ${dShort(d)}">${icon('plus')}</button>` : ''}</div>
-    ${fixed.map((r) => `<div class="sess fixed">${many ? `<span class="who">${esc(r.who.name)}</span>` : ''}<b>${esc(r.name)}</b><small>${r.start ? esc(r.start) + (r.end ? '–' + esc(r.end) : '') + ' · ' : ''}Fija · ${esc(INTENS[r.intensity] ?? '')}</small></div>`).join('')}
-    ${xs.map((s) => `<button class="sess ${s.status}" data-act="editSession" data-id="${s.id}" data-aid="${s.who.id}">${many ? `<span class="who">${esc(s.who.name)}</span>` : ''}<b>${esc(s.name)}</b><small>${s.time ? esc(s.time) + ' · ' : ''}${s.status === 'completed' ? 'Hecha' : 'Planificada'}${s.garmin_id ? ' · Garmin' : ''}${s.strava_id && s.who.user_id === me.id ? ' · Strava' : ''}</small></button>`).join('') || '<p class="empty">—</p>'}</div>`;
+    ${fixed.map((r) => `<div class="sess fixed">${many ? `<span class="who">${esc(r.who.name)}</span>` : ''}<b>${esc(r.name)}</b><small>${r.start ? esc(r.start) + (r.end ? '–' + esc(r.end) : '') + ', ' : ''}Fija, ${esc(INTENS[r.intensity] ?? '')}</small></div>`).join('')}
+    ${xs.map((s) => `<button class="sess ${s.status}" data-act="editSession" data-id="${s.id}" data-aid="${s.who.id}">${many ? `<span class="who">${esc(s.who.name)}</span>` : ''}<b>${esc(s.name)}</b><small>${s.time ? esc(s.time) + ', ' : ''}${s.status === 'completed' ? 'Hecha' : 'Planificada'}${s.garmin_id ? ', Garmin' : ''}${s.strava_id && s.who.user_id === me.id ? ', Strava' : ''}</small></button>`).join('') || '<p class="empty">—</p>'}</div>`;
   }).join('');
   return `<div class="weeknav"><button class="btn" data-week="-1">‹ Anterior</button><b>${dShort(from)} – ${dShort(to)}</b><button class="btn" data-week="1">Siguiente ›</button></div><section class="week">${daysHtml}</section>`;
 }
@@ -378,7 +377,7 @@ async function calendarFor(list, canEdit) {
 async function controlsFor(a) {
   const [tests, controls] = await Promise.all([db.tests(a.id), db.controls(a.id)]), byKey = Object.fromEntries(tests.map((t) => [t.key, t]));
   const rows = controls.slice().reverse().map((c) => { const t = byKey[c.test_key]; if (!t) return ''; const nn = nota(t, Number(c.value));
-    return `<li><div><b>${esc(t.name)}</b><small>${dShort(c.date)}${c.estimated ? ' · estimado' : ''}${c.notes ? ' · ' + esc(c.notes) : ''}</small></div><div class="r"><b>${esc(fmtValue(t, Number(c.value)))}</b><span class="pill t-${tone(nn)}">${nn == null ? '—' : nn < 5 ? '<5' : n1(nn)}</span></div><button class="x" data-act="delControl" data-id="${c.id}" aria-label="Borrar control">×</button></li>`; }).join('');
+    return `<li><div><b>${esc(t.name)}</b><small>${dShort(c.date)}${c.estimated ? ', estimado' : ''}${c.notes ? ', ' + esc(c.notes) : ''}</small></div><div class="r"><b>${esc(fmtValue(t, Number(c.value)))}</b><span class="pill t-${tone(nn)}">${nn == null ? '—' : nn < 5 ? '<5' : n1(nn)}</span></div><button class="x" data-act="delControl" data-id="${c.id}" aria-label="Borrar control">×</button></li>`; }).join('');
   return `<div class="row pad"><button class="btn primary" data-act="newControl" data-aid="${a.id}">${icon('plus')} Registrar control</button></div><section class="card"><ul class="ctl">${rows || '<p class="muted">Aún no hay controles.</p>'}</ul></section>`;
 }
 
@@ -391,7 +390,7 @@ async function testsFor(a) {
    <label>Altura (cm)<input id="f-h" type="number" value="${a.height_cm ?? ''}"></label><label>Peso (kg)<input id="f-w" type="number" step="0.1" value="${a.weight_kg ?? ''}"></label></div><label>Días de entreno (los demás, descanso)${dayPicker('f-day', a.training_days)}</label>
    <h2>Semana deportiva</h2><p class="muted">Actividades fijas que ya hace cada semana. Se tienen en cuenta al planificar.</p>${routineEditor(a.routine)}
    <button class="btn primary" data-act="saveAthlete" data-aid="${a.id}">Guardar</button></section>`;
-  if (G.kind === 'endurance') return top + danger + `<section class="card"><p class="muted">${esc(G.name)}: ${G.legs.map(([sp, d]) => `${SPORT[sp].toLowerCase()} ${(d / 1000).toLocaleString('es-ES', { maximumFractionDigits: 3 })} km`).join(' · ')}. Sin controles: la previsión sale de sus actividades del reloj.</p></section>`;
+  if (G.kind === 'endurance') return top + danger + `<section class="card"><p class="muted">${esc(G.name)}: ${G.legs.map(([sp, d]) => `${SPORT[sp].toLowerCase()} ${(d / 1000).toLocaleString('es-ES', { maximumFractionDigits: 3 })} km`).join(', ')}. Sin controles: la previsión sale de sus actividades del reloj.</p></section>`;
   return top + `<h2 class="sec">Pruebas y baremo</h2><p class="muted pad">La nota es lineal: la marca del 5 y la del 10. Para el 1500, en segundos (4:37 = 277).</p>
   <section class="list">${tests.map((t) => `<div class="card form test" data-tid="${t.id}"><div class="row"><input class="t-name" value="${esc(t.name)}" aria-label="Nombre"><button class="x" data-act="delTest" data-id="${t.id}" aria-label="Borrar prueba">×</button></div>
    <div class="grid3"><label>Unidad<select class="t-unit">${['reps', 's', 'cm', 'min:s', 'm', 'kg'].map((u) => `<option ${u === t.unit ? 'selected' : ''}>${u}</option>`).join('')}</select></label><label>Marca del 5<input class="t-5" inputmode="decimal" value="${t.at5}"></label><label>Marca del 10<input class="t-10" inputmode="decimal" value="${t.at10}"></label></div>
@@ -409,9 +408,9 @@ function viewProfile() {
   <section class="card conn" id="conn-garmin"><div class="c-top"><span class="c-logo garmin">G</span><div class="grow"><b>Garmin Connect</b><p class="muted" id="garmin-st">Comprobando…</p></div></div><div id="garmin-act"></div>
    <p class="foot">Tus datos de Garmin (actividades, sueño, VFC) los ves tú y tu entrenador. Se descargan cada hora en la nube.</p></section>`;
   const ios = /iPhone|iPad/.test(navigator.userAgent), standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-  return `<header class="top"><h1>Perfil</h1>${modeSwitch()}</header><section class="card"><p><b>${esc(me.name)}</b></p><p class="muted">${esc(me.email)} · ${me.role === 'admin' ? (mode() === 'coach' ? 'Entrenador (admin) · vista de entrenador' : 'Vista de deportista: tu entreno, tu Strava y tu Garmin') : 'Deportista'}</p></section>
+  return `<header class="top"><h1>Perfil</h1>${modeSwitch()}</header><section class="card"><p><b>${esc(me.name)}</b></p><p class="muted">${esc(me.email)}, ${me.role === 'admin' ? (mode() === 'coach' ? 'Entrenador (admin), vista de entrenador' : 'Vista de deportista: tu entreno, tu Strava y tu Garmin') : 'Deportista'}</p></section>
   ${me.role === 'admin' && mode() === 'coach' && self ? '<section class="card"><p class="muted">Para conectar tu Strava y tu Garmin, cambia a <b>Deportista</b> (arriba): se enlazan solo a tu ficha de deportista.</p></section>' : ''}
-  ${mode() === 'athlete' ? `<section class="card row c-act"><div class="grow"><b>Tus datos</b><p class="muted">${esc([GOALS[me.profile?.goal]?.name, LEVELS[me.profile?.level]?.[0], me.profile?.height_cm ? me.profile.height_cm + ' cm' : null, me.profile?.weight_kg ? me.profile.weight_kg + ' kg' : null, me.profile?.training_days?.length ? 'entrena ' + daysTxt(me.profile.training_days) : null].filter(Boolean).join(' · ') || 'Sin rellenar')}</p>${me.profile?.routine?.length ? `<p class="muted">Semana deportiva: ${esc(routineTxt(me.profile.routine))}</p>` : ''}</div><button class="btn" data-act="editData">Editar</button></section>` : ''}
+  ${mode() === 'athlete' ? `<section class="card row c-act"><div class="grow"><b>Tus datos</b><p class="muted">${esc([GOALS[me.profile?.goal]?.name, LEVELS[me.profile?.level]?.[0], me.profile?.height_cm ? me.profile.height_cm + ' cm' : null, me.profile?.weight_kg ? me.profile.weight_kg + ' kg' : null, me.profile?.training_days?.length ? 'entrena ' + daysTxt(me.profile.training_days) : null].filter(Boolean).join(', ') || 'Sin rellenar')}</p>${me.profile?.routine?.length ? `<p class="muted">Semana deportiva: ${esc(routineTxt(me.profile.routine))}</p>` : ''}</div><button class="btn" data-act="editData">Editar</button></section>` : ''}
   ${conn}
   ${standalone ? '' : `<section class="card"><h2>Instálala en tu iPhone</h2><ol class="steps"><li>Abre esta página en <b>Safari</b>.</li><li>Pulsa <b>Compartir</b> (el cuadrado con la flecha).</li><li>Elige <b>Añadir a pantalla de inicio</b> y pulsa <b>Añadir</b>.</li></ol>${ios ? '' : '<p class="muted">En Android: menú ⋮ → Instalar aplicación.</p>'}</section>`}
   ${db.mode === 'demo' ? `<section class="card"><p><b>Modo de prueba</b>: sin nube configurada. Los datos solo están en este navegador.</p><button class="btn" data-act="resetDemo">Volver a los datos de ejemplo</button></section>` : ''}
@@ -422,7 +421,7 @@ async function stravaBox() {
   const self = athletes.find((a) => a.user_id === me.id), st = $('#strava-st'), act = $('#strava-act'); if (!self || !st) return;
   try {
     const s = await db.strava('status', self.id);
-    st.textContent = s.connected ? `Conectado${s.name ? ' como ' + s.name : ''} · ${s.activities} actividades` : 'Sin conectar';
+    st.textContent = s.connected ? `Conectado${s.name ? ' como ' + s.name : ''}, ${s.activities} actividades` : 'Sin conectar';
     act.innerHTML = s.connected ? `<button class="btn" data-sa="sync">Sincronizar ahora</button><button class="btn danger-t" data-sa="disconnect">Desconectar</button>` : `<button class="btn strava-btn" data-sa="connect">Conectar con Strava</button>`;
   } catch (e) { st.textContent = e.message; act.innerHTML = ''; return; }
   act.querySelectorAll('[data-sa]').forEach((b) => (b.onclick = () => guard(async () => {
@@ -444,7 +443,7 @@ async function garminBox() {
   const self = athletes.find((a) => a.user_id === me.id), st = $('#garmin-st'), act = $('#garmin-act'); if (!self || !st) return;
   let g; try { g = await db.garmin('status', self.id); } catch (e) { st.textContent = e.message; return; }
   const when = g.last_sync ? new Date(g.last_sync).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : null;
-  st.textContent = !g.connected ? 'Sin conectar' : g.status === 'ok' ? `Conectado (${g.email}) · última sincronización ${when}` : g.status === 'error' ? `Hay que volver a conectar: ${g.message}` : `${g.email ? g.email + ' · ' : ''}${g.message ?? 'Conectando…'}`;
+  st.textContent = !g.connected ? 'Sin conectar' : g.status === 'ok' ? `Conectado (${g.email}), última sincronización ${when}` : g.status === 'error' ? `Hay que volver a conectar: ${g.message}` : `${g.email ? g.email + ', ' : ''}${g.message ?? 'Conectando…'}`;
   const form = `<form class="g-form" id="g-form" autocomplete="on"><input type="email" name="username" id="g-email" placeholder="Email de Garmin Connect" autocomplete="username" required><input type="password" id="g-pass" placeholder="Contraseña de Garmin Connect" autocomplete="current-password" required>
     <p class="foot">Se guardan cifrados y solo se usan una vez, para obtener el permiso de lectura de tus datos: después la contraseña se borra. Si tienes la verificación en dos pasos de Garmin activada, no funcionará. Es una conexión no oficial: Garmin podría cortarla.</p>
     <button class="btn primary" type="submit">Conectar Garmin</button></form>`;
@@ -513,7 +512,7 @@ async function sessionDialog(s, aid) {
   if (s.garmin_id || s.strava_id) {
     const self = athletes.find((a) => a.id === aid)?.user_id === me.id, g = s.garmin_id ? await db.garminActivity(aid, s.garmin_id) : null;
     const fmtMin = (m) => (m >= 60 ? `${Math.floor(m / 60)} h ${String(Math.round(m % 60)).padStart(2, '0')} min` : `${Math.round(m)} min`);
-    d.querySelector('#s-linked').innerHTML = `<div class="linked">${g ? `<p><b>Garmin</b> · ${esc(g.time ?? '')} · ${fmtMin(g.minutes ?? 0)}${g.distance ? ` · ${(g.distance / 1000).toLocaleString('es-ES', { maximumFractionDigits: 2 })} km` : ''}${g.hr ? ` · FC media ${Math.round(g.hr)}` : ''}${g.sets?.length ? ` · ${g.sets.length} series` : ''}${g.laps?.length ? ` · ${g.laps.length} vueltas` : ''}</p>` : s.garmin_id ? '<p><b>Garmin</b> · vinculada</p>' : ''}
+    d.querySelector('#s-linked').innerHTML = `<div class="linked">${g ? `<p><b>Garmin</b>, ${esc(g.time ?? '')}, ${fmtMin(g.minutes ?? 0)}${g.distance ? `, ${(g.distance / 1000).toLocaleString('es-ES', { maximumFractionDigits: 2 })} km` : ''}${g.hr ? `, FC media ${Math.round(g.hr)}` : ''}${g.sets?.length ? `, ${g.sets.length} series` : ''}${g.laps?.length ? `, ${g.laps.length} vueltas` : ''}</p>` : s.garmin_id ? '<p><b>Garmin</b>, vinculada</p>' : ''}
      ${s.strava_id && self ? `<p><a href="https://www.strava.com/activities/${encodeURIComponent(s.strava_id)}" target="_blank" rel="noopener">Ver en Strava</a></p>` : ''}</div>`;
   }
   d.querySelector('#s-del')?.addEventListener('click', () => guard(async () => { if (!(await ask('Borrar sesión', '¿Borrar esta sesión?', { ok: 'Borrar', danger: true }))) return; await db.deleteSession(s.id); d.close(); toast('Sesión borrada'); await refresh(); }));
@@ -521,7 +520,7 @@ async function sessionDialog(s, aid) {
 
 const ACTIONS = {
   async newAthlete() {
-    dialog('Nuevo deportista', `<label>Nombre<input id="a-name" required></label><label>Email (con él entrará en la app)<input id="a-email" type="email"></label><label>Objetivo<select id="a-goal">${goalOptions('aena_h')}</select></label><label>Nombre de la prueba (opcional)<input id="a-exam" placeholder="Bombero AENA 2027 · Triatlón de Getxo…"></label><label>Fecha de la prueba<input id="a-date" type="date"></label>
+    dialog('Nuevo deportista', `<label>Nombre<input id="a-name" required></label><label>Email (con él entrará en la app)<input id="a-email" type="email"></label><label>Objetivo<select id="a-goal">${goalOptions('aena_h')}</select></label><label>Nombre de la prueba (opcional)<input id="a-exam" placeholder="Bombero AENA 2027, Triatlón de Getxo…"></label><label>Fecha de la prueba<input id="a-date" type="date"></label>
      <p class="muted">En oposiciones hay controles con baremo; en resistencia la previsión sale de sus actividades del reloj, sin controles.</p>`, async (d) => {
       const name = d.querySelector('#a-name').value.trim(); if (!name) throw Error('Falta el nombre.');
       const goal = d.querySelector('#a-goal').value;
@@ -533,7 +532,7 @@ const ACTIONS = {
   async editSession({ id, aid }) { const all = await db.sessions(aid, '0000-01-01', '9999-12-31'); const s = all.find((x) => x.id === id); if (s) await sessionDialog(s, aid); },
   async newControl({ aid }) {
     const tests = await db.tests(aid);
-    dialog('Registrar control', `<label>Prueba<select id="c-test">${tests.map((t) => `<option value="${t.key}">${esc(t.name)} (${esc(t.unit)})</option>`).join('')}</select></label><div class="grid3"><label>Fecha<input type="date" id="c-date" value="${todayISO()}"></label><label class="span2">Marca<input id="c-val" inputmode="decimal" placeholder="24 · 8,51 · 5:34" required></label></div>
+    dialog('Registrar control', `<label>Prueba<select id="c-test">${tests.map((t) => `<option value="${t.key}">${esc(t.name)} (${esc(t.unit)})</option>`).join('')}</select></label><div class="grid3"><label>Fecha<input type="date" id="c-date" value="${todayISO()}"></label><label class="span2">Marca<input id="c-val" inputmode="decimal" placeholder="24, 8,51, 5:34" required></label></div>
      <label class="check"><input type="checkbox" id="c-est"> Es una estimación (no el protocolo completo)</label><label>Notas<input id="c-notes" placeholder="Parciales, condiciones…"></label>`, async (d) => {
       const t = tests.find((x) => x.key === d.querySelector('#c-test').value), v = parseValue(t, d.querySelector('#c-val').value);
       if (v == null) throw Error(t.unit === 'min:s' ? 'Escribe la marca como 5:34 o 5:34,5.' : 'Escribe un número.');
@@ -595,7 +594,7 @@ const ACTIONS = {
       if (days(start, end) > 27) throw Error('Como máximo 4 semanas por propuesta.');
       const r = await db.plan(aid, { start, end, today, context: planContext(a, D) });
       d.plan = r.plan;
-      out.innerHTML = `<div class="pw"><p>${esc(r.plan.resumen ?? '')}</p>${r.plan.sesiones.length ? r.plan.sesiones.map((s, i) => `<label class="pw-s"><input type="checkbox" data-pw="${i}" checked><div><b>${cap(new Date(s.date + 'T12:00:00').toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric' }))} · ${esc(s.name)}</b><small>${s.minutes ? s.minutes + ' min · ' : ''}${esc(s.why ?? '')}</small>${(s.blocks ?? []).length ? `<details><summary>Bloques</summary>${s.blocks.map((b) => `<p><b>${esc(b.title ?? '')}</b>${b.rounds > 1 ? ` · ${b.rounds} rondas` : ''}: ${esc((b.exercises ?? []).map((x) => [x.name, x.dose, x.rest && 'desc. ' + x.rest].filter(Boolean).join(' ')).join(' · '))}</p>`).join('')}</details>` : ''}</div></label>`).join('') : '<p class="muted">Sin sesiones propuestas.</p>'}<p class="foot">Propuesta generada con IA a partir de los datos de Sensei. Revisa antes de añadir: puedes editar cada sesión después en el calendario.</p></div>`;
+      out.innerHTML = `<div class="pw"><p>${esc(r.plan.resumen ?? '')}</p>${r.plan.sesiones.length ? r.plan.sesiones.map((s, i) => `<label class="pw-s"><input type="checkbox" data-pw="${i}" checked><div><b>${cap(new Date(s.date + 'T12:00:00').toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric' }))}, ${esc(s.name)}</b><small>${s.minutes ? s.minutes + ' min, ' : ''}${esc(s.why ?? '')}</small>${(s.blocks ?? []).length ? `<details><summary>Bloques</summary>${s.blocks.map((b) => `<p><b>${esc(b.title ?? '')}</b>${b.rounds > 1 ? `, ${b.rounds} rondas` : ''}: ${esc((b.exercises ?? []).map((x) => [x.name, x.dose, x.rest && 'desc. ' + x.rest].filter(Boolean).join(' ')).join(', '))}</p>`).join('')}</details>` : ''}</div></label>`).join('') : '<p class="muted">Sin sesiones propuestas.</p>'}<p class="foot">Propuesta generada con IA a partir de los datos de Sensei. Revisa antes de añadir: puedes editar cada sesión después en el calendario.</p></div>`;
     });
   },
   async signOut() { await db.signOut(); },

@@ -261,3 +261,66 @@ dialog::backdrop{background:rgba(0,0,0,.72)}
   .toast{bottom:24px;left:calc(50% + var(--sidebar-w) / 2)}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* ════ Segunda pasada: menos cajas, menos etiquetas en mayúsculas, números de marcador ════ */
+/* Bloques planos separados por una línea, en lugar de tarjetas apiladas */
+.card{background:none;border:0;border-top:1px solid var(--line);border-radius:0;padding:18px 0;margin:0 var(--pad);width:calc(100% - 2 * var(--pad))}
+.card h2,.dlg h2{text-transform:none;letter-spacing:0;font-size:21px}
+.top h1{text-transform:none;font-size:36px;letter-spacing:-.005em}
+.top small{font-family:var(--font-body);font-size:13px;color:var(--text-2);letter-spacing:0}
+.sec{text-transform:none;letter-spacing:0;font-size:22px;color:var(--text);margin:28px 0 10px}
+.login h1{text-transform:none;font-size:44px}
+.q-form legend{text-transform:none;letter-spacing:0;font-size:20px}
+.brand{text-transform:none;letter-spacing:.01em}
+.tabbar button{text-transform:none;letter-spacing:0;font-size:11.5px}
+.mode button{text-transform:none;letter-spacing:0;font-size:12.5px;font-weight:600}
+.avg span,.learn-nums span,.pv-nums span,.bt th,.m-fig figcaption,.day-h b,.agenda time,.who{text-transform:none;letter-spacing:0}
+.bt th{font-size:12px}
+.agenda time{font-family:var(--font-body);font-size:13px}
+.day-h b{font-family:var(--font-body);font-size:13px}
+.who{font-size:11.5px}
+/* Cifras grandes en la condensada (marcador), tabulares */
+.huge,.mid,.avg b,.learn-nums b,.pv-nums b,.sb-grade b{font-family:var(--font-display);font-variant-numeric:tabular-nums;font-weight:700;letter-spacing:0}
+.huge{font-size:76px;line-height:.9}
+.mid{font-size:34px;line-height:1}
+/* Equipo: filas, no cajas */
+.list{gap:0}
+.list .card,.athlete{border-top:1px solid var(--line);padding:16px 0}
+.athlete:hover{background:linear-gradient(90deg,var(--surface) 0,transparent 100%)}
+.a-top b{text-transform:none;font-size:22px}
+/* Cabecera de previsión tipo marcador */
+.board{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;margin:4px var(--pad) 8px;padding-bottom:18px;border-bottom:1px solid var(--line)}
+.board-main{display:grid;gap:6px}
+.board-k{font-size:13px;color:var(--text-2)}
+.board-sub{font-size:13px;color:var(--text-3)}
+.board-side{display:grid;justify-items:end;gap:4px;text-align:right}.board-side span{font-size:12.5px;color:var(--text-3)}
+.block{margin:0 var(--pad);padding:6px 0 18px}
+.block > .sec:first-child{margin-top:18px}
+/* Hoja de resultados */
+.sb-head,.sb > summary{display:grid;grid-template-columns:minmax(110px,1.4fr) minmax(64px,.8fr) 18px minmax(80px,1.6fr) 64px;gap:12px;align-items:center}
+.sb-head{padding:10px 0 8px;border-bottom:1px solid var(--line);font-size:12px;color:var(--text-3)}
+.sb-head span:last-child{text-align:right}
+.sb{border-bottom:1px solid var(--line)}
+.sb > summary{list-style:none;padding:13px 0;cursor:pointer;color:var(--text);font-weight:500}
+.sb > summary::-webkit-details-marker{display:none}
+.sb > summary:hover .sb-name{color:#fff}
+.sb-name{font-size:15px;font-weight:600}
+.sb-now{font-family:var(--font-mono);font-size:14px;color:var(--text);font-variant-numeric:tabular-nums}
+.tr{font-size:12px;text-align:center}.tr.up{color:var(--go)}.tr.down{color:var(--stop)}.tr.flat{color:var(--text-3)}
+.sb-meter{position:relative;height:6px;background:var(--surface-3);border-radius:1px;overflow:hidden}
+.sb-meter::after{content:'';position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 calc(20% - 1px),var(--bg) calc(20% - 1px) 20%)}
+.sb-meter i{display:block;height:100%;background:var(--c,var(--text-2))}
+.sb-grade{display:flex;align-items:baseline;justify-content:flex-end;gap:6px}
+.sb-grade b{font-size:24px;color:var(--c,var(--text))}
+.sb-grade small{font-family:var(--font-mono);font-size:11.5px;color:var(--text-3)}
+.sb-more{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px 20px;margin:0 0 14px;padding:12px 14px;background:var(--surface);border-radius:var(--r-control)}
+.sb-more div{display:grid;gap:2px}.sb-more dt{font-size:12px;color:var(--text-3)}.sb-more dd{margin:0;font-size:13.5px;color:var(--text)}
+/* Prueba con datos reales y estadísticas: cifras en línea, sin cajas */
+.proof,.stats{display:flex;flex-wrap:wrap;gap:12px 36px;margin:4px 0 10px}
+.proof div,.stats div{display:grid;gap:4px}
+.proof span,.stats span{font-size:12.5px;color:var(--text-3)}
+.mid.ok{color:var(--go)}.mid.no{color:var(--warn)}
+.sub{font-size:17px;margin:16px 0 8px}
+.block details{margin-top:8px}
+@media (max-width:520px){.sb-head,.sb > summary{grid-template-columns:minmax(96px,1.3fr) minmax(56px,.8fr) 14px minmax(48px,1fr) 52px;gap:8px}.huge{font-size:64px}.board{align-items:flex-start;flex-direction:column}.board-side{justify-items:start;text-align:left}}
+@media (min-width:901px){.tabbar::before{content:'Sensei';letter-spacing:.01em}}
