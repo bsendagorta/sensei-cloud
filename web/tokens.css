@@ -1,25 +1,25 @@
-/* Sensei · tokens de diseño (ver DESIGN.md). Telemetría deportiva: fondo casi negro, superficies planas con borde fino,
-   un solo acento rojo señal y estados semánticos translúcidos. */
+/* Sensei · tokens de diseño (ver DESIGN.md). Disposición tipo Garmin Connect: fondo negro, tarjetas grises redondeadas,
+   azul de navegación y un color propio por métrica. */
 :root {
   /* Superficies */
-  --bg: #09090B;
-  --surface: #111114;
-  --surface-2: #17171B;
-  --surface-3: #1D1D22;
-  --line: #222228;
-  --line-strong: #2E2E36;
+  --bg: #000000;
+  --surface: #1C1C1E;
+  --surface-2: #2A2A2D;
+  --surface-3: #333336;
+  --line: #2C2C2E;
+  --line-strong: #3A3A3C;
   /* Texto */
   --text: #F4F4F5;
   --text-2: #A1A1AA;
   --text-3: #71717A;
   /* Acento */
-  --accent: #F43F5E;
-  --accent-press: #E11D48;
-  --accent-12: rgba(244, 63, 94, .12);
+  --accent: #2D9CFF;
+  --accent-press: #1A84E6;
+  --accent-12: rgba(45, 156, 255, .14);
   /* Estados (texto brillante sobre fondo translúcido al 12 %) */
-  --go: #34D399;     --go-12: rgba(52, 211, 153, .12);
-  --warn: #FBBF24;   --warn-12: rgba(251, 191, 36, .12);
-  --stop: #F87171;   --stop-12: rgba(248, 113, 113, .12);
+  --go: #3DDC84;     --go-12: rgba(61, 220, 132, .14);
+  --warn: #FFB020;   --warn-12: rgba(255, 176, 32, .14);
+  --stop: #FF5A5F;   --stop-12: rgba(255, 90, 95, .14);
   --info: #60A5FA;   --info-12: rgba(96, 165, 250, .12);
   /* Tipografía */
   --font-display: 'Barlow Condensed', 'Plus Jakarta Sans', system-ui, sans-serif;
@@ -27,7 +27,7 @@
   --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
   /* Geometría */
   --r-control: 6px;   /* botones, pestañas, badges */
-  --r-card: 10px;     /* tarjetas (máximo) */
+  --r-card: 14px;     /* tarjetas */
   --gap: 12px;
   --pad: 16px;
   --content-max: 1080px;

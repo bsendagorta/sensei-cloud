@@ -225,6 +225,39 @@ function headline(D) {
   const exam = D.sm.rows.filter((r) => r.l?.examNota != null);
   return { now: D.sm.avg, exam: exam.length ? exam.reduce((s, r) => s + Math.min(10, r.l.examNota), 0) / exam.length : null };
 }
+// ── Widgets estilo «De un vistazo» ──
+const WICON = {
+  heart: '<path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.7 4.5c2 0 3.5 1.1 5.3 3 1.8-1.9 3.3-3 5.3-3 3.7 0 5.8 3.9 4.3 7.3C19.5 16.4 12 21 12 21z"/>',
+  moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/>',
+  bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+  wave: '<path d="M2 12h4l2-6 4 12 3-9 2 3h5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>',
+  flag: '<path d="M5 3v18M5 4h11l-2 4 2 4H5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/>',
+  run: '<circle cx="14" cy="4" r="2"/><path d="M9 21l2-6-3-2 1-5 4 2 2 3h3M8 13l-3 2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
+  bars: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+  body: '<circle cx="12" cy="4" r="2"/><path d="M6 8h12M12 8v7l-3 6M12 15l3 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+};
+const wico = (k, c) => `<svg class="wico" viewBox="0 0 24 24" style="color:${c}" aria-hidden="true">${WICON[k]}</svg>`;
+// Anillo de progreso (0–1) con el valor en el centro.
+const ring = (frac, color, big, small = '') => { const r = 34, C = 2 * Math.PI * r, f = Math.max(0, Math.min(1, Number.isFinite(frac) ? frac : 0));
+  return `<svg class="ring" viewBox="0 0 88 88" role="img" aria-label="${esc(String(big))} ${esc(small)}"><circle cx="44" cy="44" r="${r}" class="ring-t"/><circle cx="44" cy="44" r="${r}" class="ring-v" style="stroke:${color};stroke-dasharray:${(f * C).toFixed(1)} ${C.toFixed(1)}"/><text x="44" y="${small ? 46 : 50}" class="ring-n">${esc(String(big))}</text>${small ? `<text x="44" y="62" class="ring-s">${esc(small)}</text>` : ''}</svg>`; };
+const widget = (icon, color, title, body, opts = {}) => `<${opts.act ? 'button' : 'section'} class="wg${opts.wide ? ' wide' : ''}${opts.cls ? ' ' + opts.cls : ''}" ${opts.act ?? ''}><header>${wico(icon, color)}<h3>${esc(title)}</h3></header>${body}</${opts.act ? 'button' : 'section'}>`;
+const kv = (rows) => `<dl class="kv">${rows.filter(Boolean).map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join('')}</dl>`;
+const C_BLUE = '#2D9CFF', C_GREEN = '#3DDC84', C_AMBER = '#FFB020', C_RED = '#FF5A5F', C_PURPLE = '#A78BFA', C_ORANGE = '#FF7A1A';
+const verdictColor = (v) => (v === 'go' ? C_GREEN : v === 'warn' ? C_AMBER : C_RED);
+function glanceGrid(a, D, own, now) {
+  const r = readiness(D.well, now), d = r?.data ?? {}, w = weekly(D.acts, now), vs = paceVs(w), h = headline(D), left = a.exam_date ? days(now, a.exam_date) : null;
+  const lastAct = D.acts.filter((x) => x.date <= now).sort((x, y) => (x.date + (x.time ?? '')).localeCompare(y.date + (y.time ?? ''))).at(-1);
+  const out = [];
+  out.push(widget('heart', verdictColor(r?.verdict), 'Disposición', r ? `${ring((d.readiness ?? (r.verdict === 'go' ? 80 : r.verdict === 'warn' ? 55 : 30)) / 100, verdictColor(r.verdict), d.readiness ?? '—', d.readinessLevel ? '' : '')}<p class="wg-note">${esc(r.text)}</p>` : '<p class="wg-empty">Sin datos del reloj</p>'));
+  out.push(widget('moon', C_PURPLE, 'Sueño', d.sleepScore != null || r?.sleepH ? `${ring((d.sleepScore ?? 0) / 100, C_PURPLE, d.sleepScore ?? '—')}<p class="wg-big">${r?.sleepH ? n1(r.sleepH) + ' h' : '—'}</p>` : '<p class="wg-empty">Sin datos</p>'));
+  out.push(widget('wave', C_GREEN, 'VFC', d.hrvNight != null ? `<p class="wg-num" style="color:${d.hrvWeek && d.hrvNight < d.hrvWeek * 0.9 ? C_AMBER : C_GREEN}">${d.hrvNight}<small>ms</small></p>${kv([['Media 7 días', d.hrvWeek ? d.hrvWeek + ' ms' : '—'], ['Pulso reposo', d.restingHeartRate ? d.restingHeartRate + ' ppm' : '—']])}` : '<p class="wg-empty">Sin datos</p>'));
+  out.push(widget('bolt', C_BLUE, 'Body Battery', d.bodyBatteryWake != null ? `${ring(d.bodyBatteryWake / 100, C_BLUE, d.bodyBatteryWake, 'al despertar')}${kv([['Ahora', d.bodyBatteryLast ?? '—']])}` : '<p class="wg-empty">Sin datos</p>'));
+  out.push(widget('bars', C_ORANGE, 'Carga semanal', `${ring(vs != null ? vs / 150 : 0, vs == null ? '#555' : vs > 130 ? C_AMBER : C_ORANGE, Math.round(w.current.minutes), 'min')}<p class="wg-note">${vs != null ? `${vs} % de lo habitual a estas alturas` : 'Sin semanas previas'}</p>`));
+  out.push(widget('flag', C_RED, a.exam_name || goalOf(a).name, D.end ? `<p class="wg-num">${hms(D.end.totalProj ?? D.end.total)}</p><p class="wg-note">tiempo previsto${left != null ? `, faltan ${left} días` : ''}</p>` : `<p class="wg-num">${h?.now != null ? n1(h.now) : '—'}<small>/10</small></p>${kv([['Al examen', h?.exam != null ? n1(h.exam) : '—'], ['Faltan', left != null ? left + ' días' : '—']])}`, { act: 'data-sub="prev"' }));
+  if (lastAct) out.push(widget('run', '#fff', 'Última actividad', `<div class="wg-act"><p class="wg-num">${lastAct.distance > 0 ? (lastAct.distance / 1000).toLocaleString('es-ES', { maximumFractionDigits: 2 }) + '<small>km</small>' : Math.round(lastAct.minutes ?? 0) + '<small>min</small>'}</p>${kv([['Actividad', esc(lastAct.name ?? '')], ['Fecha', `${dShort(lastAct.date)}${lastAct.time ? ' ' + esc(lastAct.time) : ''}`], ['Tiempo', hms((lastAct.minutes ?? 0) * 60)], lastAct.distance > 0 && /run/.test(lastAct.type ?? '') ? ['Ritmo', paceTxt('run', lastAct.minutes * 60, lastAct.distance)] : null, lastAct.hr ? ['FC media', Math.round(lastAct.hr) + ' ppm'] : null])}</div>`, { wide: true, cls: 'hot' }));
+  return `<div class="glance">${out.join('')}</div>`;
+}
+
 async function viewAthlete() {
   const a = athletes.find((x) => x.id === S.aid); if (!a) return '<p class="pad muted">Deportista no encontrado.</p>';
   const isSelf = a.user_id === me.id, coachOf = me.role === 'admin' && a.coach_id === me.id;
@@ -240,7 +273,7 @@ async function viewAthlete() {
   if (S.sub === 'ctl') return head + (await controlsFor(a));
   if (S.sub === 'tests' && coach) return head + (await testsFor(a));
   const D = await athleteData(a);
-  if (S.sub === 'prev') return head + (D.end ? enduranceView(a, D) : D.m ? conoceView(a, D) : previsionFor(a, D));
+  if (S.sub === 'prev') return head + (D.end ? enduranceView(a, D, coach) : D.m ? conoceView(a, D, coach) : previsionFor(a, D));
   const left = a.exam_date ? days(now, a.exam_date) : null, h = headline(D);
   const next = D.sessions.filter((s) => s.status === 'planned' && s.date >= now).slice(0, 3);
   const ms = muscleState(D.sessions, D.acts, now);
@@ -248,11 +281,9 @@ async function viewAthlete() {
   const concl = D.end ? D.end.conclusions.slice(0, 3).map((c) => `<p><span class="dot ${c.level}"></span>${esc(c.text)}</p>`).join('')
     : prio ? `<p><span class="dot watch"></span><b>Prioridad:</b> ${esc(prio.name)} (${n1(Math.min(10, prio.now))}).</p>` : D.sm.weakest ? `<p><span class="dot watch"></span><b>Prioridad:</b> ${esc(D.sm.weakest.t.name)} (${n1(D.sm.weakest.l.nota)}).</p>` : '';
   const stale = G.kind === 'tests' && D.sm.stale.length ? `<p><span class="dot"></span><b>Toca medir:</b> ${esc(D.sm.stale.map((r) => r.t.name.toLowerCase()).join(', '))}.</p>` : '';
-  return head + `<section class="hero card"><div><p class="muted">${esc(a.exam_name || G.name)}</p><b class="huge">${left != null ? left : '—'}</b><p class="muted">días${a.exam_date ? `, ${dShort(a.exam_date)}${a.exam_date_confirmed ? '' : ' (provisional)'}` : ', sin fecha'}</p></div>
-   <div class="avg">${D.end ? `<span>Previsión hoy</span><b>${hms(D.end.total)}</b>` : `<span>Nota de hoy</span><b>${h?.now != null ? n1(h.now) : '—'}</b>${h?.exam != null ? `<small class="muted">al examen ${n1(h.exam)}</small>` : ''}`}</div></section>
-  ${ready(readiness(D.well, now))}
-  ${concl || stale ? `<section class="card concl">${concl}${stale}<button class="link" data-sub="prev">Ver previsión completa</button></section>` : ''}
-  <h2 class="sec">Lo siguiente</h2><section class="card">${next.length ? `<ul class="agenda">${next.map((s) => `<li data-act="editSession" data-id="${s.id}" data-aid="${a.id}"><time>${s.date === now ? 'Hoy' : s.date === addDays(now, 1) ? 'Mañana' : cap(dShort(s.date))}${s.time ? ', ' + esc(s.time) : ''}</time><b>${esc(s.name)}</b></li>`).join('')}</ul>` : '<p class="muted">Nada planificado.</p>'}
+  return head + glanceGrid(a, D, own, now)
+  ${(coach || !D.end) && (concl || stale) ? `<section class="card concl">${concl}${stale}<button class="link" data-sub="prev">Ver previsión completa</button></section>` : ''}
+  <h2 class="sec">Lo siguiente</h2><section class="card">${next.length ? `<ul class="agenda">${next.map((s) => `<li data-act="viewSession" data-id="${s.id}" data-aid="${a.id}"><time>${s.date === now ? 'Hoy' : s.date === addDays(now, 1) ? 'Mañana' : cap(dShort(s.date))}${s.time ? ', ' + esc(s.time) : ''}</time><b>${esc(s.name)}</b></li>`).join('')}</ul>` : '<p class="muted">Nada planificado.</p>'}
    ${coach ? `<div class="row act-row"><button class="btn claude" data-act="proposeWeek" data-aid="${a.id}">Proponer planificación</button></div>` : ''}
    ${canEdit ? `<div class="row act-row"><button class="btn primary" data-act="newSession" data-date="${now}">${icon('plus')} Planificar sesión</button>${G.kind === 'tests' ? `<button class="btn" data-act="newControl" data-aid="${a.id}">Registrar control</button>` : ''}</div>` : ''}</section>
   <h2 class="sec">${own ? 'Tu cuerpo' : 'Su cuerpo'}</h2><section class="card">${ms ? MU().render(ms) : '<p class="muted">No se pudo cargar la silueta.</p>'}</section>
@@ -278,7 +309,7 @@ function planContext(a, D) {
 }
 
 // ── Previsión con «Sensei te conoce» (oposición AENA): el mismo motor que la app del Mac ──
-function conoceView(a, D) {
+function conoceView(a, D, coach = true) {
   const m = D.m, h = headline(D), ts = ['endurance', 'pull', 'bench', 'rope', 'speed', 'flex'].map((id) => m.tests[id]).filter(Boolean);
   const testOf = (id) => D.tests.find((t) => t.key === id) ?? { unit: m.tests[id]?.unit, key: id };
   const fmt = (id, v) => fmtValue(testOf(id), v);
@@ -302,15 +333,15 @@ function conoceView(a, D) {
     ${left != null ? `<div class="board-side"><b class="mid">${left}</b><span>días para el ${dShort(a.exam_date)}</span></div>` : ''}
   </section>
   <section class="block"><div class="sb-head"><span>Prueba</span><span>Hoy</span><span></span><span>Camino al 10</span><span>Nota</span></div>${ts.map(row).join('')}<p class="foot">▲ al ritmo del 10, ▼ por debajo del ritmo, – sin tendencia firme. Toca una prueba para ver el detalle.</p></section>
-  ${last ? `<section class="block"><h2 class="sec">¿Acierta con datos reales?</h2>
+  ${coach && last ? `<section class="block"><h2 class="sec">¿Acierta con datos reales?</h2>
     <div class="proof"><div><span>Tu 1500 m del ${dShort(last.date)}</span><b class="mid">${hms(last.actual)}</b></div><div><span>Lo que predecían tus entrenos antes</span><b class="mid">${hms(last.pred)}</b></div><div><span>Error</span><b class="mid ${Math.abs(last.err) <= 0.03 ? 'ok' : 'no'}">${last.err > 0 ? '+' : ''}${n1(last.err * 100)} %</b></div></div>
     <p class="foot">Aprendido de tus datos: pierdes ritmo al alargar con un exponente de ${last.k.k.toLocaleString('es-ES', { maximumFractionDigits: 3 })}${last.k.learned ? '' : ' (general)'} y tus series se corrigen ×${last.rep.f.toLocaleString('es-ES', { maximumFractionDigits: 2 })}${last.rep.learned ? ` (${last.rep.n} comparaciones)` : ''}.</p></section>` : ''}
-  <section class="block"><h2 class="sec">Cómo aprende</h2>
+  ${coach ? `<section class="block"><h2 class="sec">Cómo aprende <span class="coach-only">solo entrenador</span></h2>
    <div class="stats"><div><b class="mid">${m.checks.length}</b><span>previsiones comprobadas</span></div><div><b class="mid">${m.counts.runs + m.counts.strength}</b><span>sesiones medidas</span></div><div><b class="mid">${n1(m.weights.seriesW)}</b><span>peso de las series${m.weights.learned ? '' : ' (por defecto)'}</span></div></div>
    ${checks.length ? `<details><summary>Últimas comprobaciones</summary><table class="bt"><thead><tr><th>Prueba</th><th>Preveía</th><th>Hiciste</th><th>Error</th></tr></thead><tbody>${checks.map((c) => { const t = m.tests[c.test]; const better = t.max > t.min ? c.err > 0 : c.err < 0; return `<tr><td>${esc(t.name)}, ${dShort(c.date)}</td><td>${esc(fmt(c.test, c.pred))}</td><td>${esc(fmt(c.test, c.actual))}</td><td class="${Math.abs(c.err) <= 0.03 ? 'ok' : better ? 'up' : 'no'}">${n1(Math.abs(c.err) * 100)} % ${better ? 'mejor' : 'peor'}</td></tr>`; }).join('')}</tbody></table></details>` : ''}
    <details><summary>Cómo se calcula</summary><p class="muted">El nivel de cada prueba es una media ponderada de controles (lo que más pesa), equivalencias y series cortas, con más peso a lo reciente. Aprende tu curva en 30 s de tus parciales y cuánto valen tus series según lo que han acertado. Hacia el examen solo cuenta la mitad de una tendencia medida; un control real manda sobre todo lo demás.</p></details>
    ${R?.active && (help.length || hurt.length) ? `<h3 class="sub">Lo que te afecta</h3><ul class="factors">${help.map((f) => chip(f, true)).join('')}${hurt.map((f) => chip(f, false)).join('')}</ul>` : `<p class="foot">Cuando haya ${R?.need ?? 20} sesiones medidas verás aquí qué te ayuda y qué te penaliza (sueño, VFC, doble sesión…). Llevas ${m.counts.runs + m.counts.strength}.</p>`}
-  </section>`;
+  </section>` : ''}`;
 }
 
 // ── Previsión para pruebas a medida (sin el motor de AENA): último control y tendencia, comprobada ──
@@ -334,24 +365,27 @@ function previsionFor(a, D) {
 }
 
 // ── Previsión para pruebas de resistencia: sin controles, distancia a distancia desde el reloj ──
-function enduranceView(a, D) {
-  const E = D.end, G = E.goal;
-  const leg = (l) => {
-    const pts = l.series, chart = pts.length >= 2 ? (() => { const ys = pts.map((p) => p.eq), y0 = Math.min(...ys), y1 = Math.max(...ys), X = (i) => 4 + (i / (pts.length - 1)) * 232, Y = (y) => 6 + ((y - y0) / (y1 - y0 || 1)) * 46;
-      return `<svg class="spark" viewBox="0 0 240 58" role="img" aria-label="Evolución del equivalente"><polyline points="${pts.map((p, i) => `${X(i)},${Y(p.eq)}`).join(' ')}"/>${pts.map((p, i) => `<circle cx="${X(i)}" cy="${Y(p.eq)}" r="2.6"><title>${dShort(p.date)}: ${hms(p.eq)}</title></circle>`).join('')}</svg>`; })() : '';
-    return `<div class="card pv"><div class="tc-top"><h3>${SPORT[l.sport]}, ${(l.D / 1000).toLocaleString('es-ES', { maximumFractionDigits: 3 })} km</h3><span class="pill">${l.now ? hms(l.now.eq) : '—'}</span></div>
-    ${l.now ? `<div class="pv-nums"><div><span>Hoy</span><b>${hms(l.now.eq)}</b><small>${esc(paceTxt(l.sport, l.now.eq, l.D))}</small></div><div><span>El día de la prueba</span><b>${hms(l.proj)}</b><small>${l.proj < l.now.eq - 1 ? 'con la mitad de tu mejora medida' : 'sin mejora demostrada'}</small></div></div>${chart}
-    <ul class="pv-why"><li><b>Sale de:</b> ${esc(l.now.from.name || 'actividad')} del ${dShort(l.now.from.date)} (${(l.now.from.d / 1000).toLocaleString('es-ES', { maximumFractionDigits: 2 })} km en ${hms(l.now.from.t)}${l.now.from.src === 'tramo' ? ', mejor tramo' : ''}).</li>
-     <li><b>Tu exponente de fatiga:</b> ${l.k.k.toLocaleString('es-ES', { maximumFractionDigits: 3 })} ${l.k.learned ? `(aprendido de ${l.k.n} distancias)` : `(general; aprende con 3 distancias, tienes ${l.k.n})`}.</li>
-     <li><b>Volumen:</b> ${l.weekKm.toLocaleString('es-ES', { maximumFractionDigits: 1 })} km/semana y ${l.weekN.toLocaleString('es-ES', { maximumFractionDigits: 1 })} sesiones${l.target ? ` (referencia: ${l.target} km)` : ''}, más larga en 6 semanas: ${(l.longest / 1000).toLocaleString('es-ES', { maximumFractionDigits: 1 })} km.</li></ul>`
-      : `<p class="muted">Sin esfuerzos recientes de al menos ${(l.D * 0.25 / 1000).toLocaleString('es-ES', { maximumFractionDigits: 1 })} km en las últimas 6 semanas.</p>`}</div>`;
+const SPORT_C = { swim: C_BLUE, bike: C_ORANGE, run: C_GREEN }, SPORT_I = { swim: 'wave', bike: 'bolt', run: 'run' };
+function enduranceView(a, D, coach = true) {
+  const E = D.end, G = E.goal, multi = G.legs.length > 1, left = a.exam_date ? days(D.now, a.exam_date) : null;
+  // Tiempo de cada segmento el día de la prueba, con los ajustes de triatlón (aguas abiertas, bici sostenible, correr tras la bici).
+  const adj = (l) => (l.proj == null ? null : !multi ? l.proj : l.sport === 'swim' ? l.proj * 1.05 : l.sport === 'bike' ? l.proj * (G.bikeK ?? 1) : l.proj * (G.offBike ?? 1));
+  const segs = []; E.legs.forEach((l, i) => { segs.push({ k: l.sport, label: SPORT[l.sport], t: adj(l) }); if (multi && i < E.legs.length - 1) segs.push({ k: 'trans', label: `T${i + 1}`, t: (G.trans ?? 0) / 2 }); });
+  const known = segs.every((x) => x.t != null), tot = known ? segs.reduce((x, y) => x + y.t, 0) : null;
+  const split = known && multi ? `<div class="split">${segs.map((x) => `<i class="s-${x.k}" style="flex:${x.t}" title="${x.label}: ${hms(x.t)}"></i>`).join('')}</div><div class="split-lbl">${segs.map((x) => `<span class="s-${x.k}"><b>${x.label}</b>${hms(x.t)}</span>`).join('')}</div>` : '';
+  const legCard = (l) => {
+    const t = adj(l), km = (l.D / 1000).toLocaleString('es-ES', { maximumFractionDigits: 3 });
+    const body = !l.now ? `<p class="wg-empty">Sin ${l.sport === 'swim' ? 'nados' : l.sport === 'bike' ? 'salidas en bici' : 'carreras'} de al menos ${(l.D * 0.25 / 1000).toLocaleString('es-ES', { maximumFractionDigits: 1 })} km en 6 semanas. Registra una con el reloj y aparecerá aquí.</p>`
+      : `<p class="wg-num" style="color:${SPORT_C[l.sport]}">${hms(t)}</p>${kv([['Ritmo previsto', esc(paceTxt(l.sport, t, l.D))], ['Hoy (fresco)', hms(l.now.eq)], ['Mejor esfuerzo', `${(l.now.from.d / 1000).toLocaleString('es-ES', { maximumFractionDigits: 2 })} km en ${hms(l.now.from.t)} (${dShort(l.now.from.date)})`], ['Volumen', `${l.weekKm.toLocaleString('es-ES', { maximumFractionDigits: 1 })} km/sem${l.target ? ` de ${l.target}` : ''}`], ['Más larga (6 sem)', `${(l.longest / 1000).toLocaleString('es-ES', { maximumFractionDigits: 1 })} km de ${km}`], coach ? ['Exponente de fatiga', `${l.k.k.toLocaleString('es-ES', { maximumFractionDigits: 3 })}${l.k.learned ? ' (aprendido)' : ' (general)'}`] : null])}
+        ${l.target ? `<div class="vol"><i style="width:${Math.min(100, (l.weekKm / l.target) * 100)}%;background:${SPORT_C[l.sport]}"></i></div>` : ''}`;
+    return widget(SPORT_I[l.sport], SPORT_C[l.sport], `${SPORT[l.sport]} · ${km} km`.replace(' · ', ' '), body, { wide: true });
   };
-  return `<section class="hero card"><div><p class="muted">${esc(G.name)}${a.exam_date ? `, faltan ${days(D.now, a.exam_date)} días` : ''}</p><b class="huge">${hms(E.totalProj ?? E.total)}</b><p class="muted">tiempo previsto el día de la prueba, hoy ${hms(E.total)}</p></div></section>
-  <section class="card learn"><h2>Cómo se calcula</h2>
-   <p>Sin controles: cada actividad del reloj es una medida. Para cada segmento se toma tu mejor esfuerzo de las últimas 6 semanas y se lleva a la distancia de la prueba con tu propio exponente de fatiga, aprendido de cómo se te cae el ritmo al alargar la distancia. ${G.legs.length > 1 ? 'Para el total se añaden aguas abiertas (+5 % nadando), un ritmo sostenible en bici, correr después de la bici y las transiciones.' : ''} Hacia la prueba solo cuenta la mitad de una mejora medida, y como mucho un 3 % al mes.</p>
-   <div class="learn-nums"><div><span>Comprobaciones</span><b>${E.checks.length}</b><small>previsto a 4 semanas frente a medido</small></div><div><span>Error medio</span><b>${E.mae != null ? n1(E.mae * 100) + ' %' : '—'}</b><small>del tiempo</small></div></div></section>
-  ${E.conclusions.length ? `<section class="card concl"><h2>Conclusiones</h2>${E.conclusions.map((c) => `<p><span class="dot ${c.level}"></span>${esc(c.text)}</p>`).join('')}</section>` : ''}
-  <section class="pv-grid">${E.legs.map(leg).join('')}</section>`;
+  return `<section class="board"><div class="board-main"><span class="board-k">${esc(a.exam_name || G.name)}: tiempo previsto</span><b class="huge">${hms(tot ?? E.totalProj ?? E.total)}</b><span class="board-sub">${known ? (multi ? 'Natación, transiciones, bici y carrera, el día de la prueba' : 'el día de la prueba') : 'Faltan datos de algún segmento'}</span></div>${left != null ? `<div class="board-side"><b class="mid">${left}</b><span>días para el ${dShort(a.exam_date)}</span></div>` : ''}</section>
+  ${split ? `<section class="block">${split}</section>` : ''}
+  <div class="glance">${E.legs.map(legCard).join('')}</div>
+  ${coach ? `<section class="block"><h2 class="sec">Conclusiones <span class="coach-only">solo entrenador</span></h2>${E.conclusions.length ? E.conclusions.map((c) => `<p class="concl-line"><span class="dot ${c.level}"></span>${esc(c.text)}</p>`).join('') : '<p class="muted">Sin conclusiones todavía.</p>'}
+    <div class="stats"><div><b class="mid">${E.checks.length}</b><span>previsiones comprobadas</span></div><div><b class="mid">${E.mae != null ? n1(E.mae * 100) + ' %' : '—'}</b><span>error medio</span></div></div>
+    <details><summary>Cómo se calcula</summary><p class="muted">Sin controles: cada actividad del reloj es una medida. Para cada segmento se toma el mejor esfuerzo de las últimas 6 semanas (actividad entera, tramo o serie) y se lleva a la distancia de la prueba con el exponente de fatiga del deportista. Las series se corrigen con lo aprendido al compararlas con sus esfuerzos continuos. ${multi ? 'En triatlón se suma un 5 % en natación por aguas abiertas, un ritmo sostenible en bici, el coste de correr tras la bici y las transiciones.' : ''} Hacia la prueba solo cuenta la mitad de una mejora medida, como mucho un 3 % al mes.</p></details></section>` : ''}`;
 }
 
 // ── Calendario semanal (de uno o de todo el equipo) ──
@@ -367,8 +401,8 @@ async function calendarFor(list, canEdit) {
     const d = addDays(from, i), wd = i + 1, xs = all.filter((s) => s.date === d).sort((a, b) => (a.time ?? '').localeCompare(b.time ?? ''));
     const fixed = list.flatMap((a) => (a.routine ?? []).filter((r) => (r.days ?? []).includes(wd)).map((r) => ({ ...r, who: a }))).sort((x, y) => (x.start ?? '').localeCompare(y.start ?? ''));
     return `<div class="day${d === now ? ' today' : ''}"><div class="day-h"><b>${cap(new Date(d + 'T12:00:00').toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric' }).replace('.', ''))}</b>${canEdit ? `<button class="add" data-act="newSession" data-date="${d}" aria-label="Añadir sesión el ${dShort(d)}">${icon('plus')}</button>` : ''}</div>
-    ${fixed.map((r) => `<div class="sess fixed">${many ? `<span class="who">${esc(r.who.name)}</span>` : ''}<b>${esc(r.name)}</b><small>${r.start ? esc(r.start) + (r.end ? '–' + esc(r.end) : '') + ', ' : ''}Fija, ${esc(INTENS[r.intensity] ?? '')}</small></div>`).join('')}
-    ${xs.map((s) => `<button class="sess ${s.status}" data-act="editSession" data-id="${s.id}" data-aid="${s.who.id}">${many ? `<span class="who">${esc(s.who.name)}</span>` : ''}<b>${esc(s.name)}</b><small>${s.time ? esc(s.time) + ', ' : ''}${s.status === 'completed' ? 'Hecha' : 'Planificada'}${s.garmin_id ? ', Garmin' : ''}${s.strava_id && s.who.user_id === me.id ? ', Strava' : ''}</small></button>`).join('') || '<p class="empty">—</p>'}</div>`;
+    ${fixed.map((r) => `<div class="sess fixed" title="Actividad fija de su semana deportiva">${many ? `<span class="who">${esc(r.who.name)}</span>` : ''}<b>${esc(r.name)}</b><small>${r.start ? esc(r.start) + (r.end ? '–' + esc(r.end) : '') + ', ' : ''}Fija, ${esc(INTENS[r.intensity] ?? '')}</small></div>`).join('')}
+    ${xs.map((s) => `<button class="sess ${s.status}" data-act="viewSession" data-id="${s.id}" data-aid="${s.who.id}">${many ? `<span class="who">${esc(s.who.name)}</span>` : ''}<b>${esc(s.name)}</b><small>${s.time ? esc(s.time) + ', ' : ''}${s.status === 'completed' ? 'Hecha' : 'Planificada'}${s.garmin_id ? ', Garmin' : ''}${s.strava_id && s.who.user_id === me.id ? ', Strava' : ''}</small></button>`).join('') || '<p class="empty">—</p>'}</div>`;
   }).join('');
   return `<div class="weeknav"><button class="btn" data-week="-1">‹ Anterior</button><b>${dShort(from)} – ${dShort(to)}</b><button class="btn" data-week="1">Siguiente ›</button></div><section class="week">${daysHtml}</section>`;
 }
@@ -456,6 +490,28 @@ async function garminBox() {
   }));
 }
 
+// ── Detalle de una sesión (planificada o hecha), con los datos del reloj si está vinculada ──
+const SET_NAMES = { PULL_UP: 'Dominadas', BENCH_PRESS: 'Press de banca', SHOULDER_PRESS: 'Press de hombro', ROW: 'Remo', CURL: 'Curl', PUSH_UP: 'Flexiones', LUNGE: 'Zancadas', SQUAT: 'Sentadilla', DEADLIFT: 'Peso muerto', PLYO: 'Pliometría', OLYMPIC_LIFT: 'Halterofilia', CORE: 'Core', CRUNCH: 'Abdominales', PLANK: 'Plancha', SIT_UP: 'Abdominales', TOTAL_BODY: 'Cuerpo completo', TRICEPS_EXTENSION: 'Tríceps', LATERAL_RAISE: 'Elevaciones laterales', HIP_RAISE: 'Hip thrust', UNKNOWN: 'Sin identificar' };
+async function sessionDetail(s, aid) {
+  const a = athletes.find((x) => x.id === aid), self = a?.user_id === me.id, canEdit = (me.role === 'admin' && a?.coach_id === me.id) || self;
+  const g = s.garmin_id ? await db.garminActivity(aid, s.garmin_id) : null;
+  const blocks = (s.blocks ?? []).filter((b) => (b.exercises ?? []).length || b.title);
+  const pace = (sec, m) => (m > 0 ? paceTxt('run', sec, m) : '—');
+  const inner = `<div class="sd-head"><span class="sd-status ${s.status}">${s.status === 'completed' ? 'Hecha' : 'Planificada'}</span><span class="muted">${esc(cap(dLong(s.date)))}${s.time ? `, ${esc(s.time)}` : ''}${a && me.role === 'admin' && mode() === 'coach' ? `, ${esc(a.name)}` : ''}</span></div>
+   ${kv([['Tipo', esc(SESSION_TYPES[s.type] ?? s.type ?? '—')], s.minutes ? ['Duración prevista', s.minutes + ' min'] : null, s.distance ? ['Distancia prevista', (s.distance / 1000).toLocaleString('es-ES', { maximumFractionDigits: 2 }) + ' km'] : null])}
+   ${g ? `<h3>Del reloj</h3><div class="sd-garmin">${kv([['Hora', esc(g.time ?? '—')], ['Tiempo', hms((g.minutes ?? 0) * 60)], g.distance > 0 ? ['Distancia', (g.distance / 1000).toLocaleString('es-ES', { maximumFractionDigits: 2 }) + ' km'] : null, g.distance > 0 && /run/.test(g.type ?? '') ? ['Ritmo', pace(g.minutes * 60, g.distance)] : null, g.hr ? ['FC media', Math.round(g.hr) + ' ppm'] : null, g.maxHr ? ['FC máx.', Math.round(g.maxHr) + ' ppm'] : null, g.load ? ['Carga', Math.round(g.load)] : null, g.teLabel ? ['Efecto', esc(String(g.teLabel).replace(/_/g, ' ').toLowerCase())] : null])}</div>
+     ${(g.laps ?? []).length ? `<details ${(g.laps ?? []).length <= 12 ? 'open' : ''}><summary>Vueltas (${g.laps.length})</summary><table class="bt"><thead><tr><th>#</th><th>Distancia</th><th>Tiempo</th><th>Ritmo</th><th>FC</th></tr></thead><tbody>${g.laps.map((l, i) => `<tr class="${/RECOVERY|REST|WARMUP|COOLDOWN/.test(l.intensity ?? '') ? 'dim' : ''}"><td>${l.lap ?? i + 1}</td><td>${Math.round(l.distance)} m</td><td>${hms(l.seconds)}</td><td>${pace(l.seconds, l.distance)}</td><td>${l.hr ? Math.round(l.hr) : '—'}</td></tr>`).join('')}</tbody></table></details>` : ''}
+     ${(g.sets ?? []).length ? `<details open><summary>Series del reloj (${g.sets.length})</summary><table class="bt"><thead><tr><th>#</th><th>Ejercicio</th><th>Reps</th><th>Peso</th><th>Tiempo</th></tr></thead><tbody>${g.sets.map((x, i) => `<tr><td>${i + 1}</td><td>${esc(SET_NAMES[x.exercise] ?? x.exercise ?? '')}</td><td>${x.reps ?? '—'}</td><td>${x.weightKg ? x.weightKg + ' kg' : '—'}</td><td>${x.seconds ? Math.round(x.seconds) + ' s' : '—'}</td></tr>`).join('')}</tbody></table></details>` : ''}` : s.status === 'completed' ? '<p class="foot">Sin actividad del reloj vinculada.</p>' : ''}
+   ${blocks.length ? `<h3>Sesión</h3>${blocks.map((b) => `<div class="sd-block"><p class="sd-bt"><b>${esc(b.title || 'Bloque')}</b>${b.rounds > 1 ? ` <span class="muted">${b.rounds} rondas</span>` : ''}</p><table class="bt"><tbody>${(b.exercises ?? []).map((x) => `<tr><td>${esc(x.name)}</td><td class="muted">${esc(x.dose ?? '')}</td><td class="muted">${x.rest ? 'desc. ' + esc(x.rest) : ''}</td><td>${esc(x.result ?? x.reps ?? '')}</td></tr>`).join('')}</tbody></table></div>`).join('')}` : ''}
+   ${s.notes ? `<h3>Notas</h3><p class="muted">${esc(s.notes)}</p>` : ''}
+   ${s.strava_id && self ? `<p><a class="sd-link" href="https://www.strava.com/activities/${encodeURIComponent(s.strava_id)}" target="_blank" rel="noopener">Ver en Strava</a></p>` : ''}`;
+  const d = $('#dlg');
+  d.innerHTML = `<form method="dialog" class="dlg"><header><h2>${esc(s.name)}</h2><button type="button" class="x" data-close aria-label="Cerrar">×</button></header><div class="dlg-body">${inner}</div><footer><button type="button" class="btn" data-close>Cerrar</button>${canEdit ? '<button type="button" class="btn primary" id="sd-edit">Editar</button>' : ''}</footer></form>`;
+  d.querySelectorAll('[data-close]').forEach((b) => (b.onclick = () => d.close()));
+  d.querySelector('#sd-edit')?.addEventListener('click', () => { d.close(); guard(() => sessionDialog(s, aid)); });
+  d.showModal();
+}
+
 // ── Confirmaciones dentro de la app (confirm/prompt del navegador no funcionan en todas partes: navegador integrado, apps instaladas) ──
 function ask(title, text, { ok = 'Aceptar', cancel = 'Cancelar', danger = false, typeToConfirm = null } = {}) {
   return new Promise((resolve) => {
@@ -529,6 +585,7 @@ const ACTIONS = {
     });
   },
   async newSession({ date }) { const aid = mode() === 'athlete' ? selfId() : S.view === 'athlete' ? S.aid : athletes[0]?.id; if (!aid) throw Error('Primero añade un deportista.'); await sessionDialog({ date, status: 'planned', type: 'strength_training', blocks: [] }, aid); },
+  async viewSession({ id, aid }) { const all = await db.sessions(aid, '0000-01-01', '9999-12-31'); const s = all.find((x) => x.id === id); if (s) await sessionDetail(s, aid); },
   async editSession({ id, aid }) { const all = await db.sessions(aid, '0000-01-01', '9999-12-31'); const s = all.find((x) => x.id === id); if (s) await sessionDialog(s, aid); },
   async newControl({ aid }) {
     const tests = await db.tests(aid);
