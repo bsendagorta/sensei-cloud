@@ -708,11 +708,12 @@ async function garminBox() {
     <p class="foot">Se guardan cifrados y solo se usan una vez, para obtener el permiso de lectura de tus datos: después la contraseña se borra. Si tienes la verificación en dos pasos, Garmin te enviará un código y lo escribirás aquí. Es una conexión no oficial: Garmin podría cortarla.</p>
     <button class="btn primary" type="submit">Conectar Garmin</button></form>`;
   const mfa = `<form class="g-form" id="g-mfa"><input id="g-code" inputmode="numeric" autocomplete="one-time-code" placeholder="Código de Garmin" maxlength="8" required><button class="btn primary" type="submit">Enviar código</button></form>`;
-  act.innerHTML = !g.connected || g.status === 'error' ? form : `${g.status === 'mfa' ? mfa : ''}<div class="row c-act">${g.status === 'mfa_expired' ? '<button class="btn primary" id="g-retry">Reintentar</button>' : ''}<button class="btn danger-t" id="g-off">Desconectar</button></div>`;
+  act.innerHTML = !g.connected || g.status === 'error' ? form : `${g.status === 'mfa' ? mfa : ''}<div class="row c-act">${g.status === 'mfa_expired' ? '<button class="btn primary" id="g-retry">Reintentar</button>' : ''}${g.status !== 'mfa' ? '<button class="btn" id="g-now">Sincronizar ahora</button>' : ''}<button class="btn danger-t" id="g-off">Desconectar</button></div>`;
+  $('#g-now')?.addEventListener('click', () => guard(async () => { const r = await db.tick(); toast(r.message ?? 'Sincronizando'); }));
   $('#g-mfa')?.addEventListener('submit', (e) => { e.preventDefault(); guard(async () => { const r = await db.garmin('mfa', self.id, { code: $('#g-code').value }); toast(r.message); await garminBox(); }); });
-  $('#g-retry')?.addEventListener('click', () => guard(async () => { await db.garmin('retry', self.id); await garminBox(); }));
+  $('#g-retry')?.addEventListener('click', () => guard(async () => { await db.garmin('retry', self.id); await db.tick().catch(() => null); toast('Garmin te enviará un código en uno o dos minutos'); await garminBox(); }));
   clearTimeout(garminBox.t); if (['pending', 'syncing'].includes(g.status)) garminBox.t = setTimeout(() => { if ($('#garmin-st')) garminBox(); }, 10000); // al esperar el código no se refresca, para no borrar lo que escribes
-  $('#g-form')?.addEventListener('submit', (e) => { e.preventDefault(); guard(async () => { const r = await db.garmin('save', self.id, { email: $('#g-email').value.trim(), password: $('#g-pass').value }); toast(r.message ?? 'Guardado'); await garminBox(); }); });
+  $('#g-form')?.addEventListener('submit', (e) => { e.preventDefault(); guard(async () => { const r = await db.garmin('save', self.id, { email: $('#g-email').value.trim(), password: $('#g-pass').value }); const t = await db.tick().catch(() => null); toast(t?.started ? 'Conectando con Garmin: si te pide un código, te llegará en uno o dos minutos' : r.message ?? 'Guardado'); await garminBox(); }); });
   $('#g-off')?.addEventListener('click', () => guard(async () => {
     if (!(await ask('Desconectar Garmin', 'Sensei dejará de recibir tus datos de Garmin.', { ok: 'Desconectar', danger: true }))) return;
     const del = await ask('¿Borrar también los ya guardados?', 'Puedes borrar de Sensei tus actividades y datos de bienestar de Garmin ya guardados o conservarlos. Borrarlos no se puede deshacer.', { ok: 'Borrarlos', cancel: 'Conservarlos', danger: true });
@@ -776,7 +777,7 @@ function sessionTable(s, g) {
    ${g && out.some((r) => r.fromWatch) ? `<p class="foot">En azul, datos del reloj. Tus resultados anotados mandan sobre los del reloj.${out.some((r) => r.off != null) ? ' En naranja, donde el reloj no coincide con lo previsto: anota tu dato real en Editar.' : ''}</p>` : ''}`;
 }
 
-const PUSH_TXT = { none: 'No está en Garmin.', pending: 'Se enviará al calendario de Garmin en la próxima sincronización (cada hora), si tiene Garmin conectado.', sent: 'En el calendario de Garmin: aparece en el reloj al sincronizarlo.', error: 'No se pudo enviar a Garmin.' };
+const PUSH_TXT = { none: 'No está en Garmin.', pending: 'Enviándose al calendario de Garmin (uno o dos minutos), si tiene Garmin conectado.', sent: 'En el calendario de Garmin: aparece en el reloj al sincronizarlo.', error: 'No se pudo enviar a Garmin.' };
 async function sessionDetail(s, aid) {
   const a = athletes.find((x) => x.id === aid), self = a?.user_id === me.id, canEdit = (me.role === 'admin' && a?.coach_id === me.id) || self;
   const g = s.garmin_id ? await db.garminActivity(aid, s.garmin_id) : null;
@@ -873,7 +874,7 @@ const ACTIONS = {
     });
   },
   async newSession({ date }) { const aid = mode() === 'athlete' ? selfId() : S.view === 'athlete' ? S.aid : athletes[0]?.id; if (!aid) throw Error('Primero añade un deportista.'); await sessionDialog({ date, status: 'planned', type: 'strength_training', blocks: [] }, aid); },
-  async pushGarmin({ id, aid }) { await db.markPush(id); toast('Se enviará a Garmin en la próxima sincronización'); $('#dlg')?.close(); await render(); },
+  async pushGarmin({ id, aid }) { await db.markPush(id); const t = await db.tick().catch(() => null); toast(t?.started ? 'Enviando a Garmin: estará en uno o dos minutos' : 'Se enviará a Garmin en la próxima sincronización'); $('#dlg')?.close(); await render(); },
   async viewSession({ id, aid }) { const all = await db.sessions(aid, '1900-01-01', '2999-12-31'); const s = all.find((x) => x.id === id); if (s) await sessionDetail(s, aid); },
   async editSession({ id, aid }) { const all = await db.sessions(aid, '1900-01-01', '2999-12-31'); const s = all.find((x) => x.id === id); if (s) await sessionDialog(s, aid); },
   async newControl({ aid }) {
@@ -964,7 +965,8 @@ const ACTIONS = {
       const sel = [...dd.querySelectorAll('[data-pw]:checked')].map((x) => d.plan.sesiones[Number(x.dataset.pw)]);
       if (!d.plan) throw Error('Primero pide la propuesta.'); if (!sel.length) throw Error('Marca al menos una sesión.');
       for (const s of sel) await db.saveSession(validateSession({ ...(toGarmin ? { garmin_push: 'pending' } : {}), athlete_id: aid, date: s.date, time: /^\d{2}:\d{2}$/.test(s.time ?? '') ? s.time : null, status: 'planned', name: String(s.name).slice(0, 120), type: SESSION_TYPES[s.type] ? s.type : 'other', minutes: Number(s.minutes) || null, distance: Number(s.distance) || null, notes: s.why ? `Propuesta de Sensei: ${s.why}` : 'Propuesta de Sensei', blocks: (s.blocks ?? []).map((b) => ({ title: b.title ?? '', rounds: Math.min(50, Math.max(1, Number(b.rounds) || 1)), exercises: (b.exercises ?? []).map((x) => ({ name: x.name ?? '', dose: x.dose ?? '', rest: x.rest ?? '', result: '' })) })) }));
-      toast(`${sel.length} sesiones añadidas al calendario${toGarmin ? '; se enviarán a Garmin en la próxima sincronización' : ''}`);
+      if (toGarmin) await db.tick().catch(() => null);
+      toast(`${sel.length} sesiones añadidas al calendario${toGarmin ? '; se están enviando a Garmin' : ''}`);
     }, `<button type="button" class="btn claude" id="pw-go">Generar propuesta</button>`);
     d.querySelector('[type=submit]').textContent = 'Añadir al calendario';
     d.querySelector('#pw-go').onclick = () => { const out = d.querySelector('#pw-out'), btn = d.querySelector('#pw-go'); btn.disabled = true; return guard(async () => {

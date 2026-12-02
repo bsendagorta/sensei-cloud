@@ -64,6 +64,7 @@ async function cloud() {
     // Strava: lo gestiona la función del servidor «strava» (los tokens nunca llegan al navegador).
     async strava(action, aid, extra = {}) { return this.fn('strava', action, aid, extra); },
     async garmin(action, aid, extra = {}) { return this.fn('garmin', action, aid, extra); },
+    async tick() { const { data, error } = await sb.functions.invoke('tick', { body: {} }); if (error) throw Error('No se pudo lanzar la sincronización.'); if (data?.error) throw Error(data.error); return data; },
     async plan(aid, extra) { return this.fn('plan', 'propose', aid, extra); },
     async fn(name, action, aid, extra = {}, retry = true) {
       const tok = (await sb.auth.getSession()).data.session?.access_token;
@@ -130,6 +131,7 @@ function demo() {
     async saveSession(s) { if (!s.id) s.id = uid(); const i = D.sessions.findIndex((x) => x.id === s.id); if (i >= 0) D.sessions[i] = s; else D.sessions.push(s); save(D); return s; },
     async deleteSession(id) { D.sessions = D.sessions.filter((s) => s.id !== id); save(D); },
     async markPush() {},
+    async tick() { return { message: 'Sin nube.' }; },
     async wellness() { return []; },
     async garminActivity() { return null; },
     async garminActivities() { return []; },

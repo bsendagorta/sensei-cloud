@@ -8,3 +8,6 @@ verify_jwt = false
 
 [functions.plan]
 verify_jwt = false
+
+[functions.tick]
+verify_jwt = false
