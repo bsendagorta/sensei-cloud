@@ -12,16 +12,40 @@ const admin = createClient(URL_, SERVICE, { auth: { persistSession: false } });
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 
-// Clave de cifrado derivada de la clave de servicio (la misma derivación usa garmin_cloud/sync.py).
+// Clave de cifrado compartida con garmin_cloud/sync.py: vive en public.app_keys (solo la lee la clave de servicio).
+let KEY: CryptoKey | null = null;
 async function key() {
+  if (KEY) return KEY;
+  const { data } = await admin.from('app_keys').select('value').eq('name', 'garmin').maybeSingle();
+  if (!data?.value) throw Error('Falta la clave de cifrado de Garmin en el servidor.');
+  KEY = await crypto.subtle.importKey('raw', Uint8Array.from(atob(data.value), (c) => c.charCodeAt(0)), 'AES-GCM', false, ['encrypt', 'decrypt']);
+  return KEY;
+}
+// Clave antigua (derivada de la clave de servicio): solo para pasar al formato nuevo lo guardado antes.
+async function legacyKey() {
   const raw = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(SERVICE + ':sensei-garmin'));
-  return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt']);
+  return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
 }
 const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
+const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 async function encrypt(obj: unknown) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await key(), new TextEncoder().encode(JSON.stringify(obj))));
   return { iv: b64(iv), ct: b64(ct) };
+}
+async function tryDecrypt(box: { iv: string; ct: string }, k: CryptoKey) {
+  try { return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(box.iv) }, k, unb64(box.ct)))); } catch { return null; }
+}
+// Si lo guardado está cifrado con la clave antigua, se vuelve a cifrar con la nueva (sin pedir de nuevo la contraseña).
+async function migrate(aid: string, g: any) {
+  if (!g) return g; let changed = false; const out = { ...g };
+  for (const f of ['cred', 'tokens']) {
+    if (!g[f] || (await tryDecrypt(g[f], await key()))) continue;
+    const old = await tryDecrypt(g[f], await legacyKey());
+    if (old) { out[f] = await encrypt(old); changed = true; }
+  }
+  if (changed) { out.status = out.status === 'error' ? 'pending' : out.status; out.message = 'Conectando en la próxima sincronización (cada hora).'; await admin.from('integrations').update({ garmin: out, updated_at: new Date().toISOString() }).eq('athlete_id', aid); }
+  return out;
 }
 
 async function selfAthlete(req: Request, aid: string) {
@@ -50,7 +74,7 @@ Deno.serve(async (req) => {
       return json({ ok: true, status: garmin.status, message: garmin.message });
     }
     if (action === 'status') {
-      const g = cur?.garmin;
+      const g = await migrate(aid, cur?.garmin);
       return json({ connected: !!g, status: g?.status ?? null, email: g?.email ?? null, message: g?.message ?? null, last_sync: g?.last_sync ?? null });
     }
     if (action === 'disconnect') {

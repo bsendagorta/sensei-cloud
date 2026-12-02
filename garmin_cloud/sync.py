@@ -30,7 +30,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 URL = os.environ["SUPABASE_URL"].rstrip("/")
 SERVICE = os.environ["SUPABASE_SERVICE_ROLE_KEY"]
 H = {"apikey": SERVICE, "Authorization": f"Bearer {SERVICE}", "Content-Type": "application/json"}
-KEY = hashlib.sha256((SERVICE + ":sensei-garmin").encode()).digest()
+KEY: bytes = b""  # se carga de public.app_keys al empezar (la misma que usa la función «garmin»)
 FIRST_DAYS = 120       # primera descarga
 RECENT_DAYS = 4        # descargas siguientes (hoy y los 3 días anteriores)
 MAX_DETAIL = 60        # parciales/series por deportista y ejecución
@@ -39,6 +39,14 @@ HIST_WELL = 45         # días de bienestar antiguos por ejecución
 
 def log(**kw: Any) -> None:
     print(json.dumps(kw, ensure_ascii=False), flush=True)
+
+
+def load_key() -> None:
+    global KEY
+    r = rest("GET", "app_keys?name=eq.garmin&select=value") or []
+    if not r:
+        raise SystemExit("Falta la clave de cifrado de Garmin (public.app_keys).")
+    KEY = base64.b64decode(r[0]["value"])
 
 
 def decrypt(box: dict[str, str]) -> Any:
@@ -158,14 +166,20 @@ def wellness_row(d: str, obj: dict[str, Any], today: str) -> dict[str, Any]:
 
 def login(g: dict[str, Any]):
     from garminconnect import Garmin
+    # garminconnect 0.3: los tokens son un JSON propio (api.client.dumps()) y se pasan a login() como texto.
     if g.get("tokens"):
-        api = Garmin()
-        api.login(decrypt(g["tokens"])["garth"])
-        return api, None
+        saved = decrypt(g["tokens"])
+        if saved.get("client"):
+            api = Garmin()
+            api.login(saved["client"])
+            fresh = api.client.dumps()
+            return api, (encrypt({"client": fresh}) if fresh != saved["client"] else None)
+    if not g.get("cred"):
+        raise RuntimeError("credentials missing: 401")
     cred = decrypt(g["cred"])
     api = Garmin(cred["email"], cred["password"])
     api.login()
-    return api, encrypt({"garth": api.garth.dumps()})
+    return api, encrypt({"client": api.client.dumps()})
 
 
 def sync_one(aid: str, g: dict[str, Any]) -> None:
@@ -181,9 +195,11 @@ def sync_one(aid: str, g: dict[str, Any]) -> None:
         detail = re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+", "<email>", f"{type(e).__name__}: {t}")[:300]
         log(stage="login", ok=False, retry=not hard, error=detail)
         return
-    if new_tokens:  # primera conexión: se guarda el token y se borra la contraseña
+    if new_tokens:  # primera conexión (se borra la contraseña) o token renovado
+        first = "cred" in g
         g = {k: v for k, v in g.items() if k != "cred"} | {"tokens": new_tokens}
-        set_garmin(aid, {**g, "status": "syncing", "message": "Conectado. Descargando tus datos…"})
+        if first:
+            set_garmin(aid, {**g, "status": "syncing", "message": "Conectado. Descargando tus datos…"})
 
     today = date.today()
     first = not g.get("last_sync")
@@ -305,6 +321,7 @@ def store_wellness(api, aid: str, ds: list[str], today: date) -> int:
 
 
 def main() -> None:
+    load_key()
     todo = rest("GET", "integrations?garmin=not.is.null&select=athlete_id,garmin") or []
     log(stage="start", deportistas=len(todo))
     for it in todo:
