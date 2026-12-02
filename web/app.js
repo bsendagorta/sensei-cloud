@@ -313,26 +313,54 @@ function conoceView(a, D, coach = true) {
   const m = D.m, h = headline(D), ts = ['endurance', 'pull', 'bench', 'rope', 'speed', 'flex'].map((id) => m.tests[id]).filter(Boolean);
   const testOf = (id) => D.tests.find((t) => t.key === id) ?? { unit: m.tests[id]?.unit, key: id };
   const fmt = (id, v) => fmtValue(testOf(id), v);
-  // Hoja de resultados: una fila por prueba; el detalle se despliega.
+  // Hoja de previsión: una fila por prueba con lo previsto al examen; al tocarla, la trayectoria hasta esa fecha.
+  const exam = a.exam_date ?? m.exam, left = exam ? days(D.now, exam) : null;
+  const chart = (t) => {
+    const e = t.est, p = t.proj; if (!e) return '';
+    const pts = (t.ev ?? []).filter((x) => Number.isFinite(x.value)).map((x) => ({ d: x.date, v: x.value, k: x.kind }));
+    const t0 = Date.parse((pts[0]?.d ?? D.now) + 'T12:00:00Z'), tn = Date.parse(D.now + 'T12:00:00Z'), te = Date.parse((exam ?? D.now) + 'T12:00:00Z');
+    const vs = [...pts.map((x) => x.v), e.lo, e.hi, p?.value ?? e.value, t.max, t.min].filter(Number.isFinite), up = t.max > t.min;
+    let y0 = Math.min(...vs), y1 = Math.max(...vs); const pad = (y1 - y0) * 0.12 || 1; y0 -= pad; y1 += pad;
+    const W = 320, H = 120, X = (ms) => 8 + ((ms - t0) / (te - t0 || 1)) * (W - 16), Y = (v) => (up ? H - 14 - ((v - y0) / (y1 - y0)) * (H - 28) : 14 + ((v - y0) / (y1 - y0)) * (H - 28));
+    const xn = X(tn), xe = X(te), pv = p?.value ?? e.value, d = pv - e.value;
+    return `<svg class="fc" viewBox="0 0 ${W} ${H}" role="img" aria-label="Trayectoria prevista de ${esc(t.name)}">
+      <line x1="8" x2="${W - 8}" y1="${Y(t.max)}" y2="${Y(t.max)}" class="fc-ten"/><text x="${W - 10}" y="${Y(t.max) - 4}" class="fc-l" text-anchor="end">10 · ${esc(fmt(t.id, t.max))}</text>
+      <line x1="8" x2="${W - 8}" y1="${Y(t.min)}" y2="${Y(t.min)}" class="fc-five"/><text x="${W - 10}" y="${Y(t.min) - 4}" class="fc-l" text-anchor="end">5</text>
+      <polygon points="${xn},${Y(e.lo)} ${xe},${Y(e.lo + d)} ${xe},${Y(e.hi + d)} ${xn},${Y(e.hi)}" class="fc-band"/>
+      <line x1="${xn}" y1="${Y(e.value)}" x2="${xe}" y2="${Y(pv)}" class="fc-proj"/>
+      ${pts.map((x) => `<circle cx="${X(Date.parse(x.d + 'T12:00:00Z'))}" cy="${Y(x.v)}" r="${x.k === 'Control' ? 3.6 : 2.4}" class="fc-pt ${x.k === 'Control' ? 'ctl' : ''}"><title>${dShort(x.d)}: ${esc(fmt(t.id, x.v))} (${esc(x.k.toLowerCase())})</title></circle>`).join('')}
+      <circle cx="${xn}" cy="${Y(e.value)}" r="4" class="fc-now"/><circle cx="${xe}" cy="${Y(pv)}" r="4.5" class="fc-end"/>
+      <line x1="${xn}" x2="${xn}" y1="10" y2="${H - 8}" class="fc-today"/><text x="${xn + 3}" y="${H - 2}" class="fc-l">hoy</text><text x="${xe - 2}" y="${H - 2}" class="fc-l" text-anchor="end">examen ${exam ? dShort(exam) : ''}</text></svg>`;
+  };
   const row = (t) => {
     const e = t.est, p = t.proj;
-    if (!e) return `<details class="sb"><summary><span class="sb-name">${esc(t.name)}</span><span class="sb-now">—</span><span class="sb-trend"></span><span class="sb-meter"></span><span class="sb-grade">—</span></summary><p class="sb-more muted">Sin datos: haz un control o anota series.</p></details>`;
-    const st = Number.isFinite(e.slope) ? slopeTxt(testOf(t.id), e.slope) : null, pct = Math.max(0, Math.min(100, (Math.min(10, t.now) - 5) / 5 * 100));
-    const trend = p?.onTrack === true ? '<span class="tr up" title="Al ritmo del 10">▲</span>' : p?.onTrack === false ? '<span class="tr down" title="Por debajo del ritmo">▼</span>' : '<span class="tr flat" title="Sin tendencia firme">–</span>';
-    return `<details class="sb t-${tone(t.now)}"><summary><span class="sb-name">${esc(t.name)}</span><span class="sb-now">${esc(fmt(t.id, e.value))}</span>${trend}<span class="sb-meter"><i style="width:${pct}%"></i></span><span class="sb-grade"><b>${n1(Math.min(10, t.now))}</b>${t.exam != null && Math.abs(t.exam - t.now) > 0.05 ? `<small>→ ${n1(Math.min(10, t.exam))}</small>` : ''}</span></summary>
-    <dl class="sb-more"><div><dt>Rango</dt><dd>${esc(fmt(t.id, e.lo))} a ${esc(fmt(t.id, e.hi))}</dd></div><div><dt>Meta del 10</dt><dd>${esc(fmt(t.id, t.max))}</dd></div><div><dt>Tendencia</dt><dd>${st ? `${st}${e.firm ? '' : ' (indicio)'}` : 'sin medir'}</dd></div>${p && Number.isFinite(p.need) && p.need ? `<div><dt>Necesitas</dt><dd>${esc(slopeTxt(testOf(t.id), p.need))}</dd></div>` : ''}<div><dt>Evidencias</dt><dd>${e.n}: ${esc(e.kinds.join(', ').toLowerCase())}</dd></div>${e.lastControl ? `<div><dt>Último control</dt><dd>${dShort(e.lastControl.date ?? e.lastControl)}</dd></div>` : ''}${e.bias ? `<div><dt>Corrección</dt><dd>${e.bias > 0 ? '+' : ''}${n1(e.bias * 100)} %</dd></div>` : ''}</dl></details>`;
+    if (!e) return `<details class="sb"><summary><span class="sb-name">${esc(t.name)}</span><span class="sb-now">—</span><span class="sb-exam">—</span><span class="sb-meter"></span><span class="sb-grade">—</span></summary><p class="sb-more muted">Sin datos: haz un control para poder prever esta prueba.</p></details>`;
+    const now10 = Math.min(10, t.now), ex10 = Math.min(10, t.exam ?? t.now), pctN = Math.max(0, (now10 - 5) / 5 * 100), pctE = Math.max(0, (ex10 - 5) / 5 * 100);
+    const flat = !(Number.isFinite(e.slope) && Math.abs((p?.value ?? e.value) - e.value) > 1e-6);
+    return `<details class="sb t-${tone(ex10)}"><summary><span class="sb-name">${esc(t.name)}</span><span class="sb-now">${esc(fmt(t.id, e.value))}</span><span class="sb-exam">${esc(fmt(t.id, p?.value ?? e.value))}</span>
+      <span class="sb-meter" title="Hoy ${n1(now10)} → examen ${n1(ex10)}"><i class="ghost" style="width:${pctE}%"></i><i style="width:${pctN}%"></i></span>
+      <span class="sb-grade"><small>${n1(now10)} →</small><b>${n1(ex10)}</b></span></summary>
+      <div class="sb-more">${chart(t)}
+      ${kv([['Previsto al examen', `${esc(fmt(t.id, p?.value ?? e.value))} (${n1(ex10)})`], ['Rango probable', `${esc(fmt(t.id, e.lo + ((p?.value ?? e.value) - e.value)))} a ${esc(fmt(t.id, e.hi + ((p?.value ?? e.value) - e.value)))}`],
+        ['Tu ritmo de mejora', Number.isFinite(e.slope) ? esc(slopeTxt(testOf(t.id), e.slope)) + (e.firm ? '' : ' (indicio)') : 'sin medir'], p && Number.isFinite(p.need) && ex10 < 10 ? ['Para el 10 necesitas', esc(slopeTxt(testOf(t.id), p.need))] : null])}
+      <p class="sb-why">${ex10 >= 10 ? 'Llegas al 10 si mantienes lo que tienes.' : flat ? `Sin tendencia medida la previsión no supone mejoras: se queda en ${n1(now10)}. ${left > 21 ? 'Un control en las próximas 2–3 semanas permitirá medir tu tendencia.' : ''}` : p?.onTrack ? 'Vas al ritmo necesario para el 10.' : `Con tu ritmo actual te quedas en ${n1(ex10)}; para el 10 hace falta mejorar más rápido.`}</p></div></details>`;
   };
+  // Escenarios: lo previsto, lo mínimo (sin mejoras) y lo que pasaría alcanzando el ritmo necesario en cada prueba.
+  const withEst = ts.filter((t) => t.est), avgOf = (f) => (withEst.length ? withEst.reduce((x, t) => x + Math.min(10, f(t)), 0) / withEst.length : null);
+  const scen = { base: avgOf((t) => t.now), prev: avgOf((t) => t.exam ?? t.now) };
+  const risk = withEst.filter((t) => (t.exam ?? t.now) < 6).map((t) => t.name), gain = withEst.map((t) => ({ t, g: 10 - Math.min(10, t.exam ?? t.now) })).sort((x, y) => y.g - x.g)[0];
   const checks = m.checks.slice(-6).reverse();
   const R = m.ridge, fs = (R?.active ? R.effects.filter((f) => Math.abs(f.delta) >= 1) : m.factors.all).filter((f) => f.delta !== null && Math.abs(f.delta) >= (R?.active ? 1 : 2));
   const help = fs.filter((f) => f.delta > 0).sort((x, y) => y.delta - x.delta).slice(0, 4), hurt = fs.filter((f) => f.delta < 0).sort((x, y) => x.delta - y.delta).slice(0, 4);
   const chip = (f, good) => `<li class="${good ? 'up' : 'down'}"><b>${good ? '▲' : '▼'} ${esc(f.label)}</b> <span class="muted">${n1(Math.abs(f.delta), 0)} %</span></li>`;
   const rc = runChecks(D.acts, D.controls), last = rc.at(-1);
-  const left = a.exam_date ? days(D.now, a.exam_date) : null;
   return `<section class="board">
-    <div class="board-main"><span class="board-k">Nota prevista al examen</span><b class="huge">${h?.exam != null ? n1(h.exam) : '—'}</b><span class="board-sub">Hoy ${h?.now != null ? n1(h.now) : '—'} de 10</span></div>
-    ${left != null ? `<div class="board-side"><b class="mid">${left}</b><span>días para el ${dShort(a.exam_date)}</span></div>` : ''}
+    <div class="board-main"><span class="board-k">Nota prevista al examen${exam ? ` (${dShort(exam)})` : ''}</span><b class="huge">${scen.prev != null ? n1(scen.prev) : '—'}</b><span class="board-sub">Hoy ${scen.base != null ? n1(scen.base) : '—'}${scen.prev != null && scen.base != null ? `, ${scen.prev - scen.base >= 0.05 ? '+' + n1(scen.prev - scen.base) + ' si mantienes tu ritmo' : 'sin mejoras demostradas todavía'}` : ''}</span></div>
+    ${left != null ? `<div class="board-side"><b class="mid">${left}</b><span>días</span></div>` : ''}
   </section>
-  <section class="block"><div class="sb-head"><span>Prueba</span><span>Hoy</span><span></span><span>Camino al 10</span><span>Nota</span></div>${ts.map(row).join('')}<p class="foot">▲ al ritmo del 10, ▼ por debajo del ritmo, – sin tendencia firme. Toca una prueba para ver el detalle.</p></section>
+  <section class="block"><div class="sb-head"><span>Prueba</span><span>Hoy</span><span>Al examen</span><span>Hoy → examen</span><span>Nota</span></div>${ts.map(row).join('')}
+   <p class="foot">La barra clara es lo previsto para el examen; la intensa, lo de hoy. Toca una prueba para ver su trayectoria.</p></section>
+  ${gain && scen.prev != null ? `<section class="block"><h2 class="sec">Dónde está tu margen</h2><div class="stats"><div><b class="mid">${esc(gain.t.name)}</b><span>es la prueba con más puntos por ganar (${n1(gain.g)} hasta el 10)</span></div>${risk.length ? `<div><b class="mid no">${risk.length}</b><span>prueba${risk.length === 1 ? '' : 's'} por debajo del 6 al examen: ${esc(risk.join(', '))}</span></div>` : ''}</div></section>` : ''}
   ${coach && last ? `<section class="block"><h2 class="sec">¿Acierta con datos reales?</h2>
     <div class="proof"><div><span>Tu 1500 m del ${dShort(last.date)}</span><b class="mid">${hms(last.actual)}</b></div><div><span>Lo que predecían tus entrenos antes</span><b class="mid">${hms(last.pred)}</b></div><div><span>Error</span><b class="mid ${Math.abs(last.err) <= 0.03 ? 'ok' : 'no'}">${last.err > 0 ? '+' : ''}${n1(last.err * 100)} %</b></div></div>
     <p class="foot">Aprendido de tus datos: pierdes ritmo al alargar con un exponente de ${last.k.k.toLocaleString('es-ES', { maximumFractionDigits: 3 })}${last.k.learned ? '' : ' (general)'} y tus series se corrigen ×${last.rep.f.toLocaleString('es-ES', { maximumFractionDigits: 2 })}${last.rep.learned ? ` (${last.rep.n} comparaciones)` : ''}.</p></section>` : ''}
@@ -492,6 +520,59 @@ async function garminBox() {
 
 // ── Detalle de una sesión (planificada o hecha), con los datos del reloj si está vinculada ──
 const SET_NAMES = { PULL_UP: 'Dominadas', BENCH_PRESS: 'Press de banca', SHOULDER_PRESS: 'Press de hombro', ROW: 'Remo', CURL: 'Curl', PUSH_UP: 'Flexiones', LUNGE: 'Zancadas', SQUAT: 'Sentadilla', DEADLIFT: 'Peso muerto', PLYO: 'Pliometría', OLYMPIC_LIFT: 'Halterofilia', CORE: 'Core', CRUNCH: 'Abdominales', PLANK: 'Plancha', SIT_UP: 'Abdominales', TOTAL_BODY: 'Cuerpo completo', TRICEPS_EXTENSION: 'Tríceps', LATERAL_RAISE: 'Elevaciones laterales', HIP_RAISE: 'Hip thrust', UNKNOWN: 'Sin identificar' };
+// Una sola tabla por sesión: lo planificado (con tus resultados, que mandan) emparejado con lo que midió el reloj.
+const CAT_RE = [[/dominad|pull.?up/i, 'PULL_UP'], [/banca|bench/i, 'BENCH_PRESS'], [/cargada|clean|snatch|arrancada/i, 'OLYMPIC_LIFT'], [/push press|press (de )?hombro|militar/i, 'SHOULDER_PRESS'], [/wall ?ball|thruster/i, 'TOTAL_BODY'], [/curl/i, 'CURL'], [/tr[ií]ceps|fondos/i, 'TRICEPS_EXTENSION'], [/sentadilla|squat/i, 'SQUAT'], [/zancada|lunge/i, 'LUNGE'], [/salto|rana|pliom|cajón/i, 'PLYO'], [/remo|row/i, 'ROW'], [/plancha|plank/i, 'PLANK'], [/abdominal|crunch|sit.?up/i, 'CRUNCH'], [/peso muerto|deadlift|rdl/i, 'DEADLIFT'], [/flexiones|push.?up/i, 'PUSH_UP'], [/elevaciones laterales/i, 'LATERAL_RAISE']];
+const catOf = (name) => CAT_RE.find(([re]) => re.test(name ?? ''))?.[1] ?? null;
+const NOLOAD_RE = /^(calentamiento|movilidad|trote|rodaje suave|progresivos|vuelta a la calma|estiramientos|sauna|ducha|andar|recordatorio)/i;
+function plannedRows(s) {
+  const rows = [];
+  for (const b of s.blocks ?? []) {
+    const n = Math.max(1, Number(b.rounds) || 1);
+    for (let r = 0; r < n; r++) for (const x of b.exercises ?? []) {
+      if (!x.name) continue;
+      const parts = String(x.result ?? x.reps ?? '').split(/\s*[,;]\s*/).filter(Boolean);
+      const res = n > 1 && parts.length === n ? parts[r] : r === 0 ? (x.result ?? x.reps ?? '') : '';
+      rows.push({ block: b.title || '', round: n > 1 ? r + 1 : null, name: x.name, dose: x.dose ?? '', rest: x.rest ?? '', result: res, cat: catOf(x.name), noload: NOLOAD_RE.test(x.name) });
+    }
+  }
+  return rows;
+}
+// Emparejamiento por alineación (Needleman–Wunsch): mismo tipo de ejercicio suma, repeticiones parecidas suman, huecos restan.
+function alignToSets(rows, sets) {
+  const A = rows.map((r, i) => ({ ...r, i })).filter((r) => !r.noload), B = sets;
+  if (!A.length || !B.length) return { pairs: new Map(), extra: B };
+  const repsOf = (r) => Number(String(r.dose).match(/(\d+)\s*(reps|rep|×)/i)?.[1] ?? String(r.result).match(/^\d+/)?.[0] ?? NaN);
+  const sc = (r, x) => (r.cat && r.cat === x.exercise ? 3 : 0) + (Number.isFinite(repsOf(r)) && x.reps && Math.abs(repsOf(r) - x.reps) <= 1 ? 2 : 0) - (r.cat && x.exercise && x.exercise !== 'UNKNOWN' && r.cat !== x.exercise ? 1 : 0);
+  if (A.length === B.length) return { pairs: new Map(A.map((r, k) => [r.i, B[k]])), extra: [] };
+  const n = A.length, m = B.length, F = [...Array(n + 1)].map(() => Array(m + 1).fill(0)), gap = -1;
+  for (let x = 1; x <= n; x++) F[x][0] = x * gap; for (let y = 1; y <= m; y++) F[0][y] = y * gap;
+  for (let x = 1; x <= n; x++) for (let y = 1; y <= m; y++) F[x][y] = Math.max(F[x - 1][y - 1] + sc(A[x - 1], B[y - 1]), F[x - 1][y] + gap, F[x][y - 1] + gap);
+  const pairs = new Map(), used = new Set(); let x = n, y = m;
+  while (x > 0 && y > 0) { if (F[x][y] === F[x - 1][y - 1] + sc(A[x - 1], B[y - 1])) { pairs.set(A[x - 1].i, B[y - 1]); used.add(y - 1); x--; y--; } else if (F[x][y] === F[x - 1][y] + gap) x--; else y--; }
+  return { pairs, extra: B.filter((_, k) => !used.has(k)) };
+}
+function alignToLaps(rows, laps) {
+  const work = laps.filter((l) => !/WARMUP|RECOVERY|COOLDOWN|REST/i.test(l.intensity ?? '')), pairs = new Map(); let k = 0;
+  rows.forEach((r, i) => { if (r.noload) return; const dm = Number(String(r.name + ' ' + r.dose).match(/(\d{2,5})\s*m\b/)?.[1]); if (!dm || k >= work.length) return;
+    const l = work[k]; if (Math.abs(l.distance - dm) <= Math.max(25, dm * 0.3)) { pairs.set(i, l); k++; } });
+  return { pairs, extra: work.slice(k).filter((l) => ![...pairs.values()].includes(l)) };
+}
+function sessionTable(s, g) {
+  const rows = plannedRows(s), isRun = /run/.test(g?.type ?? s.type ?? '');
+  const al = g ? (isRun ? alignToLaps(rows, g.laps ?? []) : alignToSets(rows, g.sets ?? [])) : { pairs: new Map(), extra: [] };
+  const pace = (sec, mm) => (mm > 0 ? paceTxt('run', sec, mm) : '');
+  const out = rows.map((r, i) => { const w = al.pairs.get(i);
+    return { name: r.name, sub: [r.block, r.round ? `ronda ${r.round}` : ''].filter(Boolean).join(', '), dose: r.dose, rest: r.rest,
+      result: r.result || (w && !isRun && w.reps ? `${w.reps}` : ''), fromWatch: !r.result && !!w, weight: w?.weightKg ? `${w.weightKg} kg` : '',
+      time: w ? (isRun ? hms(w.seconds) : w.seconds ? Math.round(w.seconds) + ' s' : '') : '', dist: isRun && w ? Math.round(w.distance) + ' m' : '', pace: isRun && w ? pace(w.seconds, w.distance) : '', hr: w?.hr ? Math.round(w.hr) : '' }; });
+  for (const w of al.extra) out.push({ name: isRun ? `Vuelta ${w.lap ?? ''}` : (SET_NAMES[w.exercise] ?? w.exercise ?? 'Serie'), sub: 'solo en el reloj', dose: '', rest: '', result: isRun ? '' : (w.reps ? String(w.reps) : ''), fromWatch: true,
+    weight: w.weightKg ? `${w.weightKg} kg` : '', time: isRun ? hms(w.seconds) : w.seconds ? Math.round(w.seconds) + ' s' : '', dist: isRun ? Math.round(w.distance) + ' m' : '', pace: isRun ? pace(w.seconds, w.distance) : '', hr: w.hr ? Math.round(w.hr) : '', extra: true });
+  if (!out.length) return '';
+  const cols = [['dose', 'Previsto'], ['rest', 'Recup.'], ['result', 'Resultado'], ['weight', 'Carga'], ['dist', 'Distancia'], ['time', 'Tiempo'], ['pace', 'Ritmo'], ['hr', 'FC']].filter(([k]) => out.some((r) => r[k] !== '' && r[k] != null));
+  return `<table class="bt st"><thead><tr><th>Ejercicio</th>${cols.map(([, l]) => `<th>${l}</th>`).join('')}</tr></thead><tbody>${out.map((r) => `<tr class="${r.extra ? 'dim' : ''}"><td><b>${esc(r.name)}</b>${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</td>${cols.map(([k]) => `<td${k === 'result' && r.fromWatch ? ' class="watch-v" title="Dato del reloj"' : ''}>${esc(String(r[k] ?? ''))}</td>`).join('')}</tr>`).join('')}</tbody></table>
+   ${g && out.some((r) => r.fromWatch) ? '<p class="foot">En azul, datos del reloj. Tus resultados anotados mandan sobre los del reloj.</p>' : ''}`;
+}
+
 async function sessionDetail(s, aid) {
   const a = athletes.find((x) => x.id === aid), self = a?.user_id === me.id, canEdit = (me.role === 'admin' && a?.coach_id === me.id) || self;
   const g = s.garmin_id ? await db.garminActivity(aid, s.garmin_id) : null;
@@ -500,9 +581,8 @@ async function sessionDetail(s, aid) {
   const inner = `<div class="sd-head"><span class="sd-status ${s.status}">${s.status === 'completed' ? 'Hecha' : 'Planificada'}</span><span class="muted">${esc(cap(dLong(s.date)))}${s.time ? `, ${esc(s.time)}` : ''}${a && me.role === 'admin' && mode() === 'coach' ? `, ${esc(a.name)}` : ''}</span></div>
    ${kv([['Tipo', esc(SESSION_TYPES[s.type] ?? s.type ?? '—')], s.minutes ? ['Duración prevista', Math.round(s.minutes) + ' min'] : null, s.distance ? ['Distancia prevista', (s.distance / 1000).toLocaleString('es-ES', { maximumFractionDigits: 2 }) + ' km'] : null])}
    ${g ? `<h3>Del reloj</h3><div class="sd-garmin">${kv([['Hora', esc(g.time ?? '—')], ['Tiempo', hms((g.minutes ?? 0) * 60)], g.distance > 0 ? ['Distancia', (g.distance / 1000).toLocaleString('es-ES', { maximumFractionDigits: 2 }) + ' km'] : null, g.distance > 0 && /run/.test(g.type ?? '') ? ['Ritmo', pace(g.minutes * 60, g.distance)] : null, g.hr ? ['FC media', Math.round(g.hr) + ' ppm'] : null, g.maxHr ? ['FC máx.', Math.round(g.maxHr) + ' ppm'] : null, g.load ? ['Carga', Math.round(g.load)] : null, g.teLabel ? ['Efecto', esc(String(g.teLabel).replace(/_/g, ' ').toLowerCase())] : null])}</div>
-     ${(g.laps ?? []).length ? `<details ${(g.laps ?? []).length <= 12 ? 'open' : ''}><summary>Vueltas (${g.laps.length})</summary><table class="bt"><thead><tr><th>#</th><th>Distancia</th><th>Tiempo</th><th>Ritmo</th><th>FC</th></tr></thead><tbody>${g.laps.map((l, i) => `<tr class="${/RECOVERY|REST|WARMUP|COOLDOWN/.test(l.intensity ?? '') ? 'dim' : ''}"><td>${l.lap ?? i + 1}</td><td>${Math.round(l.distance)} m</td><td>${hms(l.seconds)}</td><td>${pace(l.seconds, l.distance)}</td><td>${l.hr ? Math.round(l.hr) : '—'}</td></tr>`).join('')}</tbody></table></details>` : ''}
-     ${(g.sets ?? []).length ? `<details open><summary>Series del reloj (${g.sets.length})</summary><table class="bt"><thead><tr><th>#</th><th>Ejercicio</th><th>Reps</th><th>Peso</th><th>Tiempo</th></tr></thead><tbody>${g.sets.map((x, i) => `<tr><td>${i + 1}</td><td>${esc(SET_NAMES[x.exercise] ?? x.exercise ?? '')}</td><td>${x.reps ?? '—'}</td><td>${x.weightKg ? x.weightKg + ' kg' : '—'}</td><td>${x.seconds ? Math.round(x.seconds) + ' s' : '—'}</td></tr>`).join('')}</tbody></table></details>` : ''}` : s.status === 'completed' ? '<p class="foot">Sin actividad del reloj vinculada.</p>' : ''}
-   ${blocks.length ? `<h3>Sesión</h3>${blocks.map((b) => `<div class="sd-block"><p class="sd-bt"><b>${esc(b.title || 'Bloque')}</b>${b.rounds > 1 ? ` <span class="muted">${b.rounds} rondas</span>` : ''}</p><table class="bt"><tbody>${(b.exercises ?? []).map((x) => `<tr><td>${esc(x.name)}</td><td class="muted">${esc(x.dose ?? '')}</td><td class="muted">${x.rest ? 'desc. ' + esc(x.rest) : ''}</td><td>${esc(x.result ?? x.reps ?? '')}</td></tr>`).join('')}</tbody></table></div>`).join('')}` : ''}
+` : s.status === 'completed' ? '<p class="foot">Sin actividad del reloj vinculada.</p>' : ''}
+   ${(() => { const tb = sessionTable(s, g); return tb ? `<h3>Sesión</h3>${tb}` : ''; })()}
    ${s.notes ? `<h3>Notas</h3><p class="muted">${esc(s.notes)}</p>` : ''}
    ${s.strava_id && self ? `<p><a class="sd-link" href="https://www.strava.com/activities/${encodeURIComponent(s.strava_id)}" target="_blank" rel="noopener">Ver en Strava</a></p>` : ''}`;
   const d = $('#dlg');

@@ -402,3 +402,31 @@ dialog{background:var(--surface);border:0}
 .dlg h2{font-family:var(--font-body);font-weight:700;font-size:19px}
 @media (min-width:760px){.glance{grid-template-columns:repeat(4,minmax(0,1fr))}.wg.wide{grid-column:span 2}}
 @media (min-width:901px){.tabbar{background:#0B0B0C;border-right:1px solid #1f1f22}.tabbar button[aria-selected=true]{background:var(--surface)}.tabbar button[aria-selected=true]::before{display:block;background:var(--accent)}}
+
+/* Previsión: hoy → examen */
+.sb-head,.sb > summary{grid-template-columns:minmax(110px,1.4fr) minmax(60px,.7fr) minmax(60px,.7fr) minmax(80px,1.5fr) 72px}
+.sb-exam{font-family:var(--font-mono);font-variant-numeric:tabular-nums;color:var(--text);font-weight:600}
+.sb-now{color:var(--text-2)}
+.sb-meter i{position:relative;z-index:1}
+.sb-meter i.ghost{position:absolute;left:0;top:0;z-index:0;background:var(--c,var(--text-2));opacity:.32}
+.sb-grade{text-align:right;font-family:var(--font-mono);white-space:nowrap}
+.sb-why{margin:8px 0 2px;color:var(--text-2);font-size:14px;line-height:1.5;max-width:68ch}
+.fc{width:100%;height:auto;display:block;margin:10px 0 4px;overflow:visible}
+.fc-ten,.fc-five{stroke:var(--line);stroke-width:1;stroke-dasharray:3 4}
+.fc-five{stroke:var(--warn);opacity:.45}
+.fc-band{fill:var(--accent);opacity:.14}
+.fc-proj{stroke:var(--accent);stroke-width:2;stroke-dasharray:6 5;fill:none}
+.fc-pt{fill:var(--text-3)}
+.fc-pt.ctl{fill:var(--text);stroke:var(--bg);stroke-width:1.5}
+.fc-now{fill:var(--accent);stroke:var(--bg);stroke-width:2}
+.fc-end{fill:var(--bg);stroke:var(--accent);stroke-width:2}
+.fc-today{stroke:var(--text-3);stroke-width:1}
+.fc-l{fill:var(--text-3);font-family:var(--font-mono);font-size:10px}
+@media (max-width:520px){.sb-head,.sb > summary{grid-template-columns:minmax(90px,1.3fr) minmax(50px,.7fr) minmax(50px,.7fr) minmax(40px,.8fr) 58px;gap:6px}}
+
+/* Detalle de sesión: una sola tabla */
+.bt.st td small{display:block;color:var(--text-3);font-size:11.5px;font-weight:400;margin-top:1px}
+.bt.st td{vertical-align:top;font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+.bt.st td:first-child{font-family:inherit}
+.bt.st td.watch-v{color:var(--accent)}
+.dlg-body{overflow-x:auto}
