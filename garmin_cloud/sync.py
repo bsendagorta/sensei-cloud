@@ -177,7 +177,8 @@ def sync_one(aid: str, g: dict[str, Any]) -> None:
                else "Garmin no dejó iniciar sesión ahora mismo; se reintentará en la próxima hora.")
         hard = "Vuelve a conectar" in msg or "Desactívala" in msg
         set_garmin(aid, {**g, "status": "error" if hard else g.get("status", "pending"), "message": msg, **({"cred": None} if hard else {})})
-        log(stage="login", ok=False, retry=not hard)
+        detail = re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+", "<email>", f"{type(e).__name__}: {t}")[:300]
+        log(stage="login", ok=False, retry=not hard, error=detail)
         return
     if new_tokens:  # primera conexión: se guarda el token y se borra la contraseña
         g = {k: v for k, v in g.items() if k != "cred"} | {"tokens": new_tokens}
