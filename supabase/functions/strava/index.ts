@@ -48,27 +48,35 @@ async function token(aid: string) {
 
 const hm = (t?: string | null) => { const m = /(\d{2}):(\d{2})/.exec(t ?? ''); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
 
-// Trae actividades nuevas y las empareja con las de Garmin del mismo día (inicio a ±3 min).
-async function sync(aid: string, days = 60) {
+// Trae actividades de Strava y las empareja con las de Garmin del mismo día (inicio a ±3 min).
+// La primera vez descarga TODO el historial; después, solo lo nuevo. Son datos solo para su dueño:
+// no alimentan el aprendizaje ni se envían a la IA (condiciones de la API de Strava).
+async function sync(aid: string) {
   const s = await token(aid); if (!s) throw Error('Strava no está conectado.');
   const { data: last } = await admin.from('strava_activities').select('date').eq('athlete_id', aid).order('date', { ascending: false }).limit(1);
-  const since = last?.[0]?.date ? Date.parse(last[0].date + 'T00:00:00Z') / 1000 - 86400 : Date.now() / 1000 - days * 86400;
+  const since = last?.[0]?.date ? Date.parse(last[0].date + 'T00:00:00Z') / 1000 - 86400 : 0;
   const acts: any[] = [];
-  for (let page = 1; page <= 5; page++) {
-    const r = await fetch(`https://www.strava.com/api/v3/athlete/activities?after=${Math.floor(since)}&per_page=100&page=${page}`, { headers: { Authorization: `Bearer ${s.access_token}` } });
+  for (let page = 1; page <= 50; page++) {
+    const r = await fetch(`https://www.strava.com/api/v3/athlete/activities?after=${Math.floor(since)}&per_page=200&page=${page}`, { headers: { Authorization: `Bearer ${s.access_token}` } });
+    if (r.status === 429) break; // límite de Strava: lo que falte entra en la próxima sincronización
     if (!r.ok) throw Error(`Strava respondió ${r.status}.`);
-    const xs = await r.json(); acts.push(...xs); if (xs.length < 100) break;
+    const xs = await r.json(); acts.push(...xs); if (xs.length < 200) break;
   }
   if (!acts.length) return 0;
-  const dates = [...new Set(acts.map((a) => a.start_date_local.slice(0, 10)))];
-  const { data: gs } = await admin.from('garmin_activities').select('id,date,data').eq('athlete_id', aid).in('date', dates);
+  const dates = [...new Set(acts.map((a) => a.start_date_local.slice(0, 10)))], gs: any[] = [];
+  for (let i = 0; i < dates.length; i += 150) {
+    const { data } = await admin.from('garmin_activities').select('id,date,time:data->>time').eq('athlete_id', aid).in('date', dates.slice(i, i + 150));
+    gs.push(...(data ?? []));
+  }
   const rows = acts.map((a) => {
     const date = a.start_date_local.slice(0, 10), start = hm(a.start_date_local.slice(11, 16));
-    const g = (gs ?? []).find((x) => x.date === date && start != null && hm(x.data?.time) != null && Math.abs(hm(x.data.time)! - start) <= 3);
+    const g = gs.find((x) => x.date === date && start != null && hm(x.time) != null && Math.abs(hm(x.time)! - start) <= 3);
     return { athlete_id: aid, id: String(a.id), date, data: { id: String(a.id), name: a.name, sport_type: a.sport_type, start_local: a.start_date_local.replace('Z', ''), moving_time: a.moving_time, elapsed_time: a.elapsed_time, distance: a.distance, calories: a.calories ?? null, relative_effort: a.suffer_score ?? null, garmin_id: g?.id ?? null } };
   });
-  await admin.from('strava_activities').upsert(rows);
-  for (const r of rows) if (r.data.garmin_id) await admin.from('sessions').update({ strava_id: r.id }).eq('athlete_id', aid).eq('garmin_id', r.data.garmin_id).is('strava_id', null);
+  for (let i = 0; i < rows.length; i += 500) await admin.from('strava_activities').upsert(rows.slice(i, i + 500));
+  const byGarmin = new Map(rows.filter((r) => r.data.garmin_id).map((r) => [r.data.garmin_id, r.id]));
+  const { data: open } = await admin.from('sessions').select('id,garmin_id').eq('athlete_id', aid).not('garmin_id', 'is', null).is('strava_id', null);
+  for (const x of open ?? []) if (byGarmin.has(x.garmin_id)) await admin.from('sessions').update({ strava_id: byGarmin.get(x.garmin_id) }).eq('id', x.id);
   return rows.length;
 }
 
@@ -85,7 +93,9 @@ Deno.serve(async (req) => {
       if (!r.ok) return back('error');
       const t = await r.json();
       await admin.from('integrations').upsert({ athlete_id: aid, strava: { access_token: t.access_token, refresh_token: t.refresh_token, expires_at: t.expires_at, scope: url.searchParams.get('scope'), athlete: { id: t.athlete?.id, name: [t.athlete?.firstname, t.athlete?.lastname].filter(Boolean).join(' ') }, connected_at: new Date().toISOString() }, updated_at: new Date().toISOString() });
-      try { await sync(aid); } catch (_) { /* la sincronización se puede repetir desde la app */ }
+      // El historial completo puede tardar: se descarga en segundo plano y la app vuelve enseguida.
+      const job = sync(aid).catch(() => { /* se puede repetir desde la app */ });
+      const ER = (globalThis as any).EdgeRuntime; if (ER?.waitUntil) ER.waitUntil(job); else await job;
       return back('ok');
     }
     const body = req.method === 'POST' ? await req.json().catch(() => ({})) : {};

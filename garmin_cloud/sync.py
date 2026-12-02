@@ -32,7 +32,8 @@ H = {"apikey": SERVICE, "Authorization": f"Bearer {SERVICE}", "Content-Type": "a
 KEY = hashlib.sha256((SERVICE + ":sensei-garmin").encode()).digest()
 FIRST_DAYS = 120       # primera descarga
 RECENT_DAYS = 4        # descargas siguientes (hoy y los 3 días anteriores)
-MAX_DETAIL = 40        # parciales/series por deportista y ejecución
+MAX_DETAIL = 60        # parciales/series por deportista y ejecución
+HIST_WELL = 45         # días de bienestar antiguos por ejecución
 
 
 def log(**kw: Any) -> None:
@@ -183,40 +184,108 @@ def sync_one(aid: str, g: dict[str, Any]) -> None:
         set_garmin(aid, {**g, "status": "syncing", "message": "Conectado. Descargando tus datos…"})
 
     today = date.today()
-    days = FIRST_DAYS if not g.get("last_sync") else RECENT_DAYS
+    first = not g.get("last_sync")
+    days = FIRST_DAYS if first else RECENT_DAYS
     start = today - timedelta(days=days - 1)
     acts = safe(api.get_activities_by_date, start.isoformat(), today.isoformat()) or []
+    n_acts, budget = store_activities(api, aid, acts, MAX_DETAIL)
+    well = store_wellness(api, aid, [(today - timedelta(days=i)).isoformat() for i in range(days)], today)
+
+    # Historial completo, por tandas en cada pasada horaria: un año de actividades y HIST_WELL días de bienestar.
+    h = dict(g.get("hist") or {})
+    h.setdefault("acts_to", start.isoformat())
+    h.setdefault("well_to", start.isoformat())
+    if not h.get("acts_done"):
+        to = date.fromisoformat(h["acts_to"]) - timedelta(days=1)
+        frm = to - timedelta(days=364)
+        old = safe(api.get_activities_by_date, frm.isoformat(), to.isoformat()) or []
+        n, budget = store_activities(api, aid, old, budget)
+        n_acts += n
+        h["acts_to"] = frm.isoformat()
+        h["empty"] = 0 if old else h.get("empty", 0) + 1
+        if old:
+            h["oldest"] = min(str(x.get("startTimeLocal", ""))[:10] for x in old)
+        if h["empty"] >= 2 or frm.year < 2006:
+            h["acts_done"] = True
+    floor = h.get("oldest") or h["acts_to"]
+    if not h.get("well_done"):
+        to = date.fromisoformat(h["well_to"]) - timedelta(days=1)
+        ds = [(to - timedelta(days=i)).isoformat() for i in range(HIST_WELL)]
+        got = store_wellness(api, aid, ds, today)
+        well += got
+        h["well_to"] = ds[-1]
+        h["well_empty"] = 0 if got else h.get("well_empty", 0) + 1
+        if (h.get("acts_done") and ds[-1] < floor) or h["well_empty"] >= 3:
+            h["well_done"] = True
+    budget = catch_up_details(api, aid, budget)
+    done = h.get("acts_done") and h.get("well_done")
+    msg = (f"Sincronizado: {n_acts} actividades y {well} días de bienestar en esta pasada."
+           + ("" if done else f" Importando tu historial: vas por {h['acts_to'][:7] if not h.get('acts_done') else h['well_to'][:7]}."))
+    set_garmin(aid, {**g, "hist": h, "status": "ok", "message": msg, "last_sync": datetime.now(timezone.utc).isoformat()})
+    log(stage="sync", ok=True, actividades=n_acts, dias=well, historial_completo=bool(done))
+
+
+def fetch_detail(api, aid_g: str, kind: str):
+    try:
+        d = {"splits": safe(api.get_activity_splits, aid_g)} if "running" in kind else {"exerciseSets": safe(api.get_activity_exercise_sets, aid_g)}
+        time.sleep(0.3)
+        return d
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def store_activities(api, aid: str, acts: list, budget: int) -> tuple[int, int]:
     ids = [str(a["activityId"]) for a in acts if a.get("activityId")]
     have = {}
-    if ids:
-        for chunk in range(0, len(ids), 100):
-            part = ids[chunk:chunk + 100]
-            for r in rest("GET", f"garmin_activities?athlete_id=eq.{aid}&id=in.({','.join(part)})&select=id,data") or []:
-                have[r["id"]] = r["data"]
-    rows, details = [], 0
+    for chunk in range(0, len(ids), 100):
+        part = ids[chunk:chunk + 100]
+        for r in rest("GET", f"garmin_activities?athlete_id=eq.{aid}&id=in.({','.join(part)})&select=id,data") or []:
+            have[r["id"]] = r["data"]
+    rows = []
     for a in sorted(acts, key=lambda x: str(x.get("startTimeLocal")), reverse=True):
+        if not a.get("activityId"):
+            continue
         aid_g, old = str(a["activityId"]), have.get(str(a["activityId"])) or {}
-        detail = None
-        kind = type_key(a)
-        if ("running" in kind or kind == "strength_training") and not (old.get("laps") or old.get("sets")) and details < MAX_DETAIL:
-            try:
-                detail = {"splits": safe(api.get_activity_splits, aid_g)} if "running" in kind else {"exerciseSets": safe(api.get_activity_exercise_sets, aid_g)}
-                details += 1
-                time.sleep(0.3)
-            except Exception:  # noqa: BLE001
-                detail = None
+        kind, detail = type_key(a), None
+        wants = ("running" in kind or kind == "strength_training") and not (old.get("laps") or old.get("sets"))
+        if wants and budget > 0:
+            detail = fetch_detail(api, aid_g, kind)
+            budget -= 1
         row = activity_row(a, detail)
         if not detail:  # conserva parciales/series ya guardados
             row["laps"], row["sets"] = old.get("laps") or [], old.get("sets") or []
+            if wants:
+                row["nodetail"] = True
         if old.get("strava_id"):
             row["strava_id"] = old["strava_id"]
         rows.append({"athlete_id": aid, "id": aid_g, "date": row["date"], "data": row})
     for i in range(0, len(rows), 200):
         rest("POST", "garmin_activities", json=rows[i:i + 200], headers={"Prefer": "resolution=merge-duplicates"})
+    return len(rows), budget
 
+
+def catch_up_details(api, aid: str, budget: int) -> int:
+    """Parciales y series de actividades antiguas que se quedaron sin detalle, de la más reciente a la más antigua."""
+    if budget <= 0:
+        return budget
+    rows = rest("GET", f"garmin_activities?athlete_id=eq.{aid}&data->>nodetail=eq.true&select=id,date,data&order=date.desc&limit={budget}") or []
+    for r in rows:
+        d = r["data"]
+        kind = "running" if "run" in str(d.get("type", "")) else "strength_training"
+        detail = fetch_detail(api, r["id"], kind)
+        budget -= 1
+        if detail is None:
+            continue
+        fake = {"activityId": r["id"], "startTimeLocal": f"{r['date']} {d.get('time') or '00:00'}:00", "activityType": {"typeKey": d.get("type")}}
+        fresh = activity_row(fake, detail)
+        d = {k: v for k, v in d.items() if k != "nodetail"} | {"laps": fresh["laps"], "sets": fresh["sets"]}
+        rest("POST", "garmin_activities", json=[{"athlete_id": aid, "id": r["id"], "date": r["date"], "data": d}], headers={"Prefer": "resolution=merge-duplicates"})
+    return budget
+
+
+def store_wellness(api, aid: str, ds: list[str], today: date) -> int:
     well = []
-    for i in range(days):
-        d = (today - timedelta(days=i)).isoformat()
+    for d in ds:
         obj: dict[str, Any] = {}
         for key, fn, args in [("resumen", api.get_user_summary, (d,)), ("sueno", api.get_sleep_data, (d,)), ("hrv", api.get_hrv_data, (d,)),
                               ("disposicion_entrenamiento", api.get_training_readiness, (d,)), ("body_battery", api.get_body_battery, (d, d))]:
@@ -224,14 +293,13 @@ def sync_one(aid: str, g: dict[str, Any]) -> None:
                 obj[key] = safe(fn, *args)
             except Exception:  # noqa: BLE001
                 obj[key] = None
-        well.append({"athlete_id": aid, "date": d, "data": wellness_row(d, obj, today.isoformat())})
+        row = wellness_row(d, obj, today.isoformat())
+        if row.get("hasData"):
+            well.append({"athlete_id": aid, "date": d, "data": row})
         time.sleep(0.15)
     for i in range(0, len(well), 200):
         rest("POST", "garmin_wellness", json=well[i:i + 200], headers={"Prefer": "resolution=merge-duplicates"})
-
-    set_garmin(aid, {**g, "status": "ok", "message": f"Sincronizado: {len(rows)} actividades y {len(well)} días de bienestar en esta pasada.",
-                     "last_sync": datetime.now(timezone.utc).isoformat()})
-    log(stage="sync", ok=True, actividades=len(rows), dias=len(well), detalles=details)
+    return len(well)
 
 
 def main() -> None:

@@ -432,3 +432,31 @@ dialog{background:var(--surface);border:0}
 .dlg-body{overflow-x:auto}
 .bt.st td.watch-off{color:var(--warn)}
 .bt.st td.watch-off small{display:inline;color:var(--text-3)}
+
+/* Anillos: la etiqueta va debajo, nunca dentro del círculo */
+.ring-box{display:flex;flex-direction:column;align-items:center;gap:4px;align-self:center}
+.ring-cap{font-size:12px;color:var(--text-3);text-align:center;line-height:1.2}
+
+/* Previsión en móvil: sin barra (las notas ya lo dicen), columnas más anchas para la nota */
+.sb-grade small{font-size:12px;color:var(--text-3);margin-right:4px}
+@media (max-width:620px){
+  .sb-head,.sb > summary{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr) auto;gap:10px}
+  .sb-head span:nth-child(4),.sb-meter{display:none}
+  .sb-name{font-size:15px;line-height:1.25}
+  .sb-now,.sb-exam{font-size:13px;white-space:nowrap}
+  .sb-grade b{font-size:22px}
+  .sb-more{grid-template-columns:1fr !important}
+}
+
+/* Qué mejora y qué empeora */
+.fx{list-style:none;margin:8px 0 0;padding:0}
+.fx li{display:grid;grid-template-columns:118px 1fr;gap:14px;padding:12px 0;border-top:1px solid var(--line)}
+.fx-b{align-self:start;justify-self:start;font-size:12px;font-weight:600;padding:4px 8px;border-radius:6px;background:var(--surface-3)}
+.fx-b.ok{color:var(--go)}.fx-b.no{color:var(--warn)}
+.fx b{display:block;color:var(--text)}
+.fx p{margin:2px 0;color:var(--text-2);font-size:14px}
+.fx small{color:var(--text-3)}.fx small.ok{color:var(--go)}
+@media (max-width:520px){.fx li{grid-template-columns:1fr;gap:6px}}
+.s-done input::placeholder{color:var(--text-3)}
+.dot.warn{background:var(--warn)}.dot.no{background:var(--stop)}
+.mid.ok{color:var(--go)}.mid.warn{color:var(--warn)}.mid.no{color:var(--stop)}

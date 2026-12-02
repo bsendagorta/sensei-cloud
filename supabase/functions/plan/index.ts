@@ -25,6 +25,7 @@ Reglas:
 - La «semana_deportiva_fija» (en motor_sensei) son actividades que el deportista ya hace cada semana (p. ej. barre, hockey) en esos días y horas: cuéntalas como carga real, no pongas otra sesión a la misma hora, evita trabajo duro de las mismas piernas o del mismo grupo muscular el día de antes de una actividad fija de intensidad alta, y menciónalas en el resumen. No las incluyas como sesiones nuevas.
 - Las sesiones ya planificadas son fijas (las pone el entrenador de carrera u otro entrenador): no las dupliques ni las cambies; complétalas.
 - Progresión prudente: la carga semanal no debe subir más de un 10 % sobre la media reciente; si la recuperación es mala o hay músculos en sobrecarga, baja la intensidad.
+- Usa «aprendido_de_este_deportista»: lo marcado como «Patrón» es fiable; los «Indicio» solo como desempate. Usa «carga_y_riesgo»: si la relación 7/28 pasa de 1,3, el cambio semanal supera el 30 % o hay molestias recientes, no subas la carga esa semana y explica por qué; con músculos en sobrecarga, no los cargues fuerte en 48 h; si hay una molestia en una zona, evita los ejercicios que la cargan y dilo.
 - Nivel principiante: sesiones cortas, técnica y explicaciones sencillas. Avanzado: más especificidad.
 - Prioriza la prueba más débil y lo que más acerca a la meta.
 - Nombres de sesión con el formato «Tipo · contenido» (p. ej. «Pista · 6 × 400 a 1:30», «Gimnasio · dominadas + banca», «Rodaje · 45 min Z2»).

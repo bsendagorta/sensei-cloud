@@ -242,7 +242,7 @@ export function learnRepFactor(effs, sport, k, date) {
   return { f: Math.min(1.2, Math.max(1, med)), learned: true, n: rs.length };
 }
 // Nivel en una distancia a una fecha: el mejor equivalente de las últimas 6 semanas (esfuerzos de al menos 1/4 de la distancia).
-function levelAt(effs, sport, D, k, date, win = 42, f = 1) {
+export function levelAt(effs, sport, D, k, date, win = 42, f = 1) {
   const xs = effs.filter((e) => e.sport === sport && e.date <= date && days(e.date, date) <= win && e.d >= D * 0.25);
   let best = null;
   for (const e of xs) { const eq = e.t * Math.pow(D / e.d, k) * (e.src === 'serie' ? f : 1); if (!best || eq < best.eq) best = { eq, from: e }; }

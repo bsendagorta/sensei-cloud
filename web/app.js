@@ -1,6 +1,6 @@
 import { connect } from './data.js';
 import { TEMPLATES, SESSION_TYPES, nota, fmtValue, parseValue, days, addDays, monday, todayISO, level, gapText, summary, validateSession, lowerIsBetter, backtest, readiness, weekly, GOALS, goalOf, endurance, hms, paceTxt, SPORT, runChecks } from './core.js';
-import { conoceReady, conoceModel } from './engine.js';
+import { conoceReady, conoceModel, learning } from './engine.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -198,10 +198,11 @@ const needTxt = (t, sl, days) => { const lower = t.unit === 's' || t.unit === 'm
 // Todos los datos de la ficha, en una sola carga. El motor «Sensei te conoce» necesita el historial completo.
 async function athleteData(a) {
   const now = todayISO(), G = goalOf(a);
-  const [tests, controls, sessions, well, acts] = await Promise.all([db.tests(a.id), db.controls(a.id), db.sessions(a.id, '2025-01-01', addDays(now, 60)), db.wellness(a.id, addDays(now, -120)), db.garminActivities(a.id, '2025-01-01')]);
+  const [tests, controls, sessions, well, acts] = await Promise.all([db.tests(a.id), db.controls(a.id), db.sessions(a.id, '2000-01-01', addDays(now, 60)), db.wellness(a.id, '2000-01-01'), db.garminActivities(a.id, '2000-01-01')]);
   const D = { now, G, tests, controls, sessions, well, acts, sm: summary(tests, controls, now, a.exam_date) };
   if (G.kind === 'endurance') D.end = endurance(a.goal, acts, now, a.exam_date);
   else if (conoceReady(tests)) D.m = conoceModel(a, D, now);
+  try { D.learn = learning(D, D, now); } catch (e) { console.warn('Aprendizaje:', e); D.learn = null; }
   return D;
 }
 function muscleState(sessions, acts, now) {
@@ -242,7 +243,7 @@ const WICON = {
 const wico = (k, c) => `<svg class="wico" viewBox="0 0 24 24" style="color:${c}" aria-hidden="true">${WICON[k]}</svg>`;
 // Anillo de progreso (0–1) con el valor en el centro.
 const ring = (frac, color, big, small = '') => { const r = 34, C = 2 * Math.PI * r, f = Math.max(0, Math.min(1, Number.isFinite(frac) ? frac : 0));
-  return `<svg class="ring" viewBox="0 0 88 88" role="img" aria-label="${esc(String(big))} ${esc(small)}"><circle cx="44" cy="44" r="${r}" class="ring-t"/><circle cx="44" cy="44" r="${r}" class="ring-v" style="stroke:${color};stroke-dasharray:${(f * C).toFixed(1)} ${C.toFixed(1)}"/><text x="44" y="${small ? 41 : 46}" class="ring-n">${esc(String(big))}</text>${small ? `<text x="44" y="64" class="ring-s">${esc(small)}</text>` : ''}</svg>`; };
+  return `<svg class="ring" viewBox="0 0 88 88" role="img" aria-label="${esc(String(big))} ${esc(small)}"><circle cx="44" cy="44" r="${r}" class="ring-t"/><circle cx="44" cy="44" r="${r}" class="ring-v" style="stroke:${color};stroke-dasharray:${(f * C).toFixed(1)} ${C.toFixed(1)}"/><text x="44" y="45" class="ring-n">${esc(String(big))}</text></svg>`.replace('<svg class="ring"', `<div class="ring-box"><svg class="ring"`) + `${small ? `<span class="ring-cap">${esc(small)}</span>` : ''}</div>`; };
 const widget = (icon, color, title, body, opts = {}) => `<${opts.act ? 'button' : 'section'} class="wg${opts.wide ? ' wide' : ''}${opts.cls ? ' ' + opts.cls : ''}" ${opts.act ?? ''}><header>${wico(icon, color)}<h3>${esc(title)}</h3></header>${body}</${opts.act ? 'button' : 'section'}>`;
 const kv = (rows) => `<dl class="kv">${rows.filter(Boolean).map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join('')}</dl>`;
 const C_BLUE = '#2D9CFF', C_GREEN = '#3DDC84', C_AMBER = '#FFB020', C_RED = '#FF5A5F', C_PURPLE = '#A78BFA', C_ORANGE = '#FF7A1A';
@@ -276,7 +277,7 @@ async function viewAthlete() {
   if (S.sub === 'ctl') return head + (await controlsFor(a));
   if (S.sub === 'tests' && coach) return head + (await testsFor(a));
   const D = await athleteData(a);
-  if (S.sub === 'prev') return head + (D.end ? enduranceView(a, D, coach) : D.m ? conoceView(a, D, coach) : previsionFor(a, D));
+  if (S.sub === 'prev') return head + (D.end ? enduranceView(a, D, coach) : D.m ? conoceView(a, D, coach) : previsionFor(a, D)) + learnView(D, coach);
   const left = a.exam_date ? days(now, a.exam_date) : null, h = headline(D);
   const next = D.sessions.filter((s) => s.status === 'planned' && s.date >= now).slice(0, 3);
   const ms = muscleState(D.sessions, D.acts, now);
@@ -303,11 +304,15 @@ function planContext(a, D) {
     c.pruebas = Object.values(D.m.tests).map((t) => ({ prueba: t.name, nota_hoy: t.now != null ? Math.round(Math.min(10, t.now) * 10) / 10 : null, nota_examen: t.exam != null ? Math.round(Math.min(10, t.exam) * 10) / 10 : null, marca_hoy: t.est ? fmtValue(D.tests.find((x) => x.key === t.id) ?? { unit: t.unit }, t.est.value) : null, meta_10: fmtValue(D.tests.find((x) => x.key === t.id) ?? { unit: t.unit }, t.max), tendencia_semanal: t.est?.slope ?? null, tendencia_firme: !!t.est?.firm, evidencias: t.est?.n ?? 0, ritmo_10: t.proj?.onTrack ?? null }));
     c.comprobacion_1500_con_entrenos = runChecks(D.acts, D.controls).map((x) => ({ fecha: x.date, predicho: hms(x.pred), hecho: hms(x.actual), error_pct: Math.round(x.err * 1000) / 10 }));
     c.acierto = D.m.checks.slice(-6).map((x) => ({ prueba: D.m.tests[x.test].name, fecha: x.date, previsto: x.pred, hecho: x.actual }));
-    const R = D.m.ridge; c.contexto_aprendido = R?.active ? R.effects.filter((f) => Math.abs(f.delta) >= 1).map((f) => `${f.label}: ${f.delta > 0 ? '+' : ''}${Math.round(f.delta)} %`) : `aún aprendiendo (${D.m.counts.runs + D.m.counts.strength} sesiones medidas)`;
   } else if (D.end) {
     c.segmentos = D.end.legs.map((l) => ({ deporte: SPORT[l.sport], distancia_km: l.D / 1000, tiempo_hoy: l.now ? hms(l.now.eq) : null, tiempo_prueba: l.proj ? hms(l.proj) : null, mejor_esfuerzo: l.now ? `${(l.now.from.d / 1000).toFixed(2)} km en ${hms(l.now.from.t)} (${l.now.from.date})` : null, exponente_fatiga: l.k.k, exponente_aprendido: l.k.learned, km_semana: Math.round(l.weekKm * 10) / 10, sesion_mas_larga_km: Math.round(l.longest / 100) / 10, referencia_km_semana: l.target }));
     c.conclusiones = D.end.conclusions.map((x) => x.text); c.total_previsto = hms(D.end.totalProj ?? D.end.total);
   } else c.pruebas = D.sm.rows.map(({ t, l }) => ({ prueba: t.name, ultimo: l ? fmtValue(t, l.value) : null, nota: l?.nota ?? null }));
+  if (D.learn) {
+    const L = D.learn, k = L.risk;
+    c.aprendido_de_este_deportista = { sesiones_medidas: L.n, factores: L.list.filter((f) => !f.odd).slice(0, 8).map((f) => `${f.label}: ${factorLine(f)} [${f.conf}]`) };
+    c.carga_y_riesgo = { relacion_7_28: k.ratio != null ? Math.round(k.ratio * 100) / 100 : null, zona: k.zone, cambio_semana_pct: k.ramp != null ? Math.round(k.ramp * 100) : null, musculos_en_sobrecarga: k.over, molestias_recientes: k.recentPain, molestias_vs_carga: k.painInfo };
+  }
   return c;
 }
 
@@ -371,8 +376,42 @@ function conoceView(a, D, coach = true) {
    <div class="stats"><div><b class="mid">${m.checks.length}</b><span>previsiones comprobadas</span></div><div><b class="mid">${m.counts.runs + m.counts.strength}</b><span>sesiones medidas</span></div><div><b class="mid">${n1(m.weights.seriesW)}</b><span>peso de las series${m.weights.learned ? '' : ' (por defecto)'}</span></div></div>
    ${checks.length ? `<details><summary>Últimas comprobaciones</summary><table class="bt"><thead><tr><th>Prueba</th><th>Preveía</th><th>Hiciste</th><th>Error</th></tr></thead><tbody>${checks.map((c) => { const t = m.tests[c.test]; const better = t.max > t.min ? c.err > 0 : c.err < 0; return `<tr><td>${esc(t.name)}, ${dShort(c.date)}</td><td>${esc(fmt(c.test, c.pred))}</td><td>${esc(fmt(c.test, c.actual))}</td><td class="${Math.abs(c.err) <= 0.03 ? 'ok' : better ? 'up' : 'no'}">${n1(Math.abs(c.err) * 100)} % ${better ? 'mejor' : 'peor'}</td></tr>`; }).join('')}</tbody></table></details>` : ''}
    <details><summary>Cómo se calcula</summary><p class="muted">El nivel de cada prueba es una media ponderada de controles (lo que más pesa), equivalencias y series cortas, con más peso a lo reciente. Aprende tu curva en 30 s de tus parciales y cuánto valen tus series según lo que han acertado. Hacia el examen solo cuenta la mitad de una tendencia medida; un control real manda sobre todo lo demás.</p></details>
-   ${R?.active && (help.length || hurt.length) ? `<h3 class="sub">Lo que te afecta</h3><ul class="factors">${help.map((f) => chip(f, true)).join('')}${hurt.map((f) => chip(f, false)).join('')}</ul>` : `<p class="foot">Cuando haya ${R?.need ?? 20} sesiones medidas verás aquí qué te ayuda y qué te penaliza (sueño, VFC, doble sesión…). Llevas ${m.counts.runs + m.counts.strength}.</p>`}
+   <p class="foot">Lo que te ayuda y te penaliza está más abajo, en «Qué mejora y qué empeora tu rendimiento».</p>
   </section>` : ''}`;
+}
+
+
+// ── Aprendizaje individual: carga y riesgo (todos) y qué mejora o empeora el rendimiento (solo entrenador) ──
+const MUSCLE_ES = { cuadriceps: 'cuádriceps', isquios: 'isquios', gemelos: 'gemelos', gluteos: 'glúteos', dorsales: 'dorsales', pecho: 'pecho', biceps: 'bíceps', triceps: 'tríceps', hombros: 'hombros', core: 'core', antebrazos: 'antebrazos', lumbares: 'lumbares' };
+const VAR_UNIT = { hrvDev: '%', rhrDev: 'ppm', sleepH: 'h', prevMin: 'min', load3: 'min', hour: 'h', daysSince: 'd', musLegs: '×', musUpper: '×' };
+function factorLine(f) {
+  const pct = `${n1(Math.abs(f.delta))} %`, good = f.delta > 0;
+  if (f.perSd) return `Análisis conjunto de todas las variables: ${good ? 'sube' : 'baja'} tu rendimiento un ${pct} por cada variación típica${f.kind === 'flag' ? '' : ` (${f.perSd.toLocaleString('es-ES', { maximumFractionDigits: 1 })}${VAR_UNIT[f.key] ? ' ' + VAR_UNIT[f.key] : ''})`}.`;
+  if (f.kind === 'flag') return `Con esto rindes un ${pct} ${good ? 'mejor' : 'peor'} (${f.yes} sesiones con, ${f.no} sin).`;
+  const cut = Number.isFinite(f.cut) ? `${f.cut.toLocaleString('es-ES', { maximumFractionDigits: 1 })}${f.unit ? ' ' + f.unit : ''}` : 'tu mediana';
+  return `Por encima de ${cut} rindes un ${pct} ${good ? 'mejor' : 'peor'} que por debajo (${f.n} sesiones).`;
+}
+function learnView(D, coach) {
+  const L = D.learn; if (!L) return '';
+  const k = L.risk, zc = { ok: 'ok', baja: 'mid', vigilar: 'warn', alta: 'no' }[k.zone] ?? '';
+  const zt = { ok: 'zona habitual (0,8–1,3)', baja: 'por debajo de lo habitual: pierdes forma si se alarga', vigilar: 'subiendo rápido: vigila', alta: 'pico de carga: más riesgo de lesión' }[k.zone] ?? 'hacen falta 3 semanas de datos';
+  const riskHtml = `<section class="block"><h2 class="sec">Carga y riesgo de lesión</h2>
+    <div class="stats"><div><b class="mid ${zc}">${k.ratio != null ? n1(k.ratio) : '—'}</b><span>carga de 7 días frente a tu media de 28: ${esc(zt)}</span></div>
+    <div><b class="mid">${Math.round(k.acute)}</b><span>${k.unit === 'carga' ? 'carga Garmin' : 'minutos'} en 7 días (media semanal ${Math.round(k.chronic)})</span></div>
+    ${k.ramp != null ? `<div><b class="mid ${k.ramp > 0.3 ? 'no' : ''}">${k.ramp > 0 ? '+' : ''}${Math.round(k.ramp * 100)} %</b><span>frente a la semana anterior</span></div>` : ''}</div>
+    ${k.over.length ? `<p class="concl-line"><span class="dot warn"></span>Sobrecarga en ${esc(k.over.map((m) => MUSCLE_ES[m] ?? m).join(', '))}: conviene no repetir ese grupo fuerte en 48 h.</p>` : ''}
+    ${k.recentPain.length ? `<p class="concl-line"><span class="dot no"></span>Molestias anotadas en las últimas 2 semanas: ${esc(k.recentPain.map((p) => `${dShort(p.date)} (${p.pain}/10${p.area ? ', ' + p.area : ''})`).join('; '))}.</p>` : ''}
+    ${k.painInfo ? `<p class="concl-line"><span class="dot"></span>Antes de tus ${k.painInfo.n} molestias la carga 7/28 estaba en ${k.painInfo.acwrPain != null ? n1(k.painInfo.acwrPain) : '—'}, frente a ${k.painInfo.acwrFine != null ? n1(k.painInfo.acwrFine) : '—'} en ${k.painInfo.m} sesiones sin molestias${k.painInfo.areas.length ? ` (zonas: ${esc(k.painInfo.areas.join(', '))})` : ''}.</p>`
+      : `<p class="foot">Al editar una sesión hecha puedes anotar molestias (0–10) y su zona. Con 2 o más, Sensei compara qué carga había antes de ellas y lo tiene en cuenta al planificar.${k.marked ? ` Llevas ${k.marked} sesiones con el dato anotado.` : ''}</p>`}
+    <p class="foot">La relación 7/28 días es una referencia general de la literatura deportiva, no una regla: sirve para ver picos de carga, no para predecir una lesión concreta.</p></section>`;
+  if (!coach) return riskHtml;
+  const shown = L.list.slice(0, 12);
+  const badge = (f) => f.kind === 'flag' || f.perSd ? (f.delta > 0 ? ['Te ayuda', 'ok'] : ['Te penaliza', 'no']) : (f.delta > 0 ? ['Más alto, mejor', 'ok'] : ['Más alto, peor', 'no']);
+  return riskHtml + `<section class="block"><h2 class="sec">Qué mejora y qué empeora tu rendimiento <span class="coach-only">solo entrenador</span></h2>
+    <p class="foot">Compara ${L.n} sesiones medidas de este deportista: rendimiento frente a su propio nivel previsto ese día (solo con datos anteriores), según sueño, VFC, pulso en reposo, disposición, carga de los días previos, descanso, doble sesión y partes del cuerpo trabajadas. «Indicio» con pocos datos puede ser casualidad; «Patrón» cuando se repite (15 sesiones o más con relación clara) o con el análisis conjunto, desde 20.</p>
+    ${shown.length ? `<ul class="fx">${shown.map((f) => { const [bt, bc] = badge(f); return `<li><span class="fx-b ${bc}">${bt}</span><div><b>${esc(f.label)}</b><p>${esc(factorLine(f))}</p><small class="${f.conf === 'Patrón' ? 'ok' : ''}">${esc(f.conf)}${f.odd ? ', va al revés de lo esperable: puede ser casualidad o algo propio de este deportista; confírmalo antes de decidir con ello' : ''}</small></div></li>`; }).join('')}</ul>`
+      : `<p class="muted">${L.n ? `Con ${L.n} sesiones medidas, ningún factor mueve todavía su rendimiento de forma apreciable.` : 'Aún no hay sesiones medidas (series de calidad, carreras o controles con datos del reloj).'}</p>`}
+    ${L.learning.length ? `<p class="foot">Aún aprendiendo (pocos datos): ${esc(L.learning.slice(0, 8).join(', ').toLowerCase())}.</p>` : ''}</section>`;
 }
 
 // ── Previsión para pruebas a medida (sin el motor de AENA): último control y tendencia, comprobada ──
@@ -587,6 +626,7 @@ async function sessionDetail(s, aid) {
    ${g ? `<h3>Del reloj</h3><div class="sd-garmin">${kv([['Hora', esc(g.time ?? '—')], ['Tiempo', hms((g.minutes ?? 0) * 60)], g.distance > 0 ? ['Distancia', (g.distance / 1000).toLocaleString('es-ES', { maximumFractionDigits: 2 }) + ' km'] : null, g.distance > 0 && /run/.test(g.type ?? '') ? ['Ritmo', pace(g.minutes * 60, g.distance)] : null, g.hr ? ['FC media', Math.round(g.hr) + ' ppm'] : null, g.maxHr ? ['FC máx.', Math.round(g.maxHr) + ' ppm'] : null, g.load ? ['Carga', Math.round(g.load)] : null, g.teLabel ? ['Efecto', esc(String(g.teLabel).replace(/_/g, ' ').toLowerCase())] : null])}</div>
 ` : s.status === 'completed' ? '<p class="foot">Sin actividad del reloj vinculada.</p>' : ''}
    ${(() => { const tb = sessionTable(s, g); return tb ? `<h3>Sesión</h3>${tb}` : ''; })()}
+   ${s.rpe != null || s.pain != null ? kv([s.rpe != null ? ['Esfuerzo percibido', `${s.rpe}/10`] : null, s.pain != null ? ['Molestias', `${s.pain}/10${s.pain_area ? ', ' + esc(s.pain_area) : ''}`] : null]) : ''}
    ${s.notes ? `<h3>Notas</h3><p class="muted">${esc(s.notes)}</p>` : ''}
    ${s.strava_id && self ? `<p><a class="sd-link" href="https://www.strava.com/activities/${encodeURIComponent(s.strava_id)}" target="_blank" rel="noopener">Ver en Strava</a></p>` : ''}`;
   const d = $('#dlg');
@@ -629,6 +669,7 @@ function readBlocks(d) {
     exercises: [...f.querySelectorAll('.ex')].map((e) => ({ name: e.querySelector('.e-name').value.trim(), dose: e.querySelector('.e-dose').value.trim(), rest: e.querySelector('.e-rest').value.trim(), result: e.querySelector('.e-res').value.trim() })).filter((x) => x.name) }));
 }
 
+const numOrNull = (v, lo, hi) => { if (String(v).trim() === '') return null; const n = Math.round(Number(v)); if (!(n >= lo && n <= hi)) throw Error(`Valor fuera de rango (${lo}–${hi}).`); return n; };
 async function sessionDialog(s, aid) {
   const isNew = !s.id, list = mode() === 'coach' ? athletes : athletes.filter((a) => a.user_id === me.id);
   let blocks = JSON.parse(JSON.stringify(s.blocks?.length ? s.blocks : [{ title: 'Calentamiento', rounds: 1, exercises: [{ name: '', dose: '', rest: '' }] }]));
@@ -636,10 +677,10 @@ async function sessionDialog(s, aid) {
    <div class="grid3"><label>Fecha<input type="date" id="s-date" value="${esc(s.date)}" required></label><label>Hora<input type="time" id="s-time" value="${esc(s.time ?? '')}"></label><label>Estado<select id="s-status"><option value="planned">Planificada</option><option value="completed" ${s.status === 'completed' ? 'selected' : ''}>Hecha</option></select></label></div>
    <label>Nombre<input id="s-name" value="${esc(s.name ?? '')}" placeholder="Pista · 6 × 1000 a 3:40" required></label>
    <div class="grid3"><label>Tipo<select id="s-type">${Object.entries(SESSION_TYPES).map(([k, v]) => `<option value="${k}" ${k === s.type ? 'selected' : ''}>${v}</option>`).join('')}</select></label><label>Minutos<input id="s-min" type="number" min="0" value="${s.minutes ?? ''}"></label><label>Metros<input id="s-dist" type="number" min="0" value="${s.distance ?? ''}"></label></div>
-   <div id="s-linked"></div><label>Notas<textarea id="s-notes" rows="2">${esc(s.notes ?? '')}</textarea></label><h3>Bloques, en orden</h3><div id="s-blocks">${blockEditor(blocks)}</div>`;
+   <div id="s-linked"></div><div class="grid3 s-done"><label>Esfuerzo (1–10)<input type="number" id="s-rpe" min="1" max="10" inputmode="numeric" value="${s.rpe ?? ''}" placeholder="sin anotar"></label><label>Molestias (0–10)<input type="number" id="s-pain" min="0" max="10" inputmode="numeric" value="${s.pain ?? ''}" placeholder="sin anotar"></label><label>Zona<input id="s-parea" maxlength="60" value="${esc(s.pain_area ?? '')}" placeholder="p. ej. rodilla izq."></label></div><label>Notas<textarea id="s-notes" rows="2">${esc(s.notes ?? '')}</textarea></label><h3>Bloques, en orden</h3><div id="s-blocks">${blockEditor(blocks)}</div>`;
   const d = dialog(isNew ? 'Nueva sesión' : 'Editar sesión', inner(), async (d) => {
     const row = validateSession({ ...(isNew ? {} : { id: s.id }), athlete_id: d.querySelector('#s-aid').value, date: d.querySelector('#s-date').value, time: d.querySelector('#s-time').value || null, status: d.querySelector('#s-status').value,
-      name: d.querySelector('#s-name').value.trim(), type: d.querySelector('#s-type').value, minutes: Number(d.querySelector('#s-min').value) || null, distance: Number(d.querySelector('#s-dist').value) || null, notes: d.querySelector('#s-notes').value.trim(), blocks: readBlocks(d).filter((b) => b.exercises.length || b.title) });
+      name: d.querySelector('#s-name').value.trim(), type: d.querySelector('#s-type').value, minutes: Number(d.querySelector('#s-min').value) || null, distance: Number(d.querySelector('#s-dist').value) || null, notes: d.querySelector('#s-notes').value.trim(), rpe: numOrNull(d.querySelector('#s-rpe').value, 1, 10), pain: numOrNull(d.querySelector('#s-pain').value, 0, 10), pain_area: d.querySelector('#s-parea').value.trim() || null, blocks: readBlocks(d).filter((b) => b.exercises.length || b.title) });
     await db.saveSession(row); toast(isNew ? 'Sesión añadida' : 'Sesión guardada');
   }, isNew ? '' : `<button type="button" class="btn danger" id="s-del">Borrar</button>`);
   const wire = () => {
