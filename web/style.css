@@ -430,3 +430,5 @@ dialog{background:var(--surface);border:0}
 .bt.st td:first-child{font-family:inherit}
 .bt.st td.watch-v{color:var(--accent)}
 .dlg-body{overflow-x:auto}
+.bt.st td.watch-off{color:var(--warn)}
+.bt.st td.watch-off small{display:inline;color:var(--text-3)}

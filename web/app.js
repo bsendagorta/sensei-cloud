@@ -560,20 +560,21 @@ function alignToLaps(rows, laps) {
     const l = work[k]; if (Math.abs(l.distance - dm) <= Math.max(25, dm * 0.3)) { pairs.set(i, l); k++; } });
   return { pairs, extra: work.slice(k).filter((l) => ![...pairs.values()].includes(l)) };
 }
+const repsIn = (dose) => Number(String(dose ?? '').match(/(\d+)\s*reps?\b/i)?.[1] ?? NaN);
 function sessionTable(s, g) {
   const rows = plannedRows(s), isRun = /run/.test(g?.type ?? s.type ?? '');
   const al = g ? (isRun ? alignToLaps(rows, g.laps ?? []) : alignToSets(rows, g.sets ?? [])) : { pairs: new Map(), extra: [] };
   const pace = (sec, mm) => (mm > 0 ? paceTxt('run', sec, mm) : '');
   const out = rows.map((r, i) => { const w = al.pairs.get(i);
-    return { name: r.name, sub: [r.block, r.round ? `ronda ${r.round}` : ''].filter(Boolean).join(', '), dose: r.dose, rest: r.rest,
-      result: r.result || (w && !isRun && w.reps ? `${w.reps}` : ''), fromWatch: !r.result && !!w, weight: w?.weightKg ? `${w.weightKg} kg` : '',
+    return { name: r.name, sub: [r.block !== r.name ? r.block : '', r.round ? `ronda ${r.round}` : ''].filter(Boolean).join(', '), dose: r.dose, rest: r.rest,
+      result: r.result || (w && !isRun && w.reps ? `${w.reps}` : ''), fromWatch: !r.result && !!w, off: !r.result && w && !isRun && w.reps && Number.isFinite(repsIn(r.dose)) && Math.abs(w.reps - repsIn(r.dose)) > 1 ? repsIn(r.dose) : null, weight: w?.weightKg ? `${w.weightKg} kg` : '',
       time: w ? (isRun ? hms(w.seconds) : w.seconds ? Math.round(w.seconds) + ' s' : '') : '', dist: isRun && w ? Math.round(w.distance) + ' m' : '', pace: isRun && w ? pace(w.seconds, w.distance) : '', hr: w?.hr ? Math.round(w.hr) : '' }; });
   for (const w of al.extra) out.push({ name: isRun ? `Vuelta ${w.lap ?? ''}` : (SET_NAMES[w.exercise] ?? w.exercise ?? 'Serie'), sub: 'solo en el reloj', dose: '', rest: '', result: isRun ? '' : (w.reps ? String(w.reps) : ''), fromWatch: true,
     weight: w.weightKg ? `${w.weightKg} kg` : '', time: isRun ? hms(w.seconds) : w.seconds ? Math.round(w.seconds) + ' s' : '', dist: isRun ? Math.round(w.distance) + ' m' : '', pace: isRun ? pace(w.seconds, w.distance) : '', hr: w.hr ? Math.round(w.hr) : '', extra: true });
   if (!out.length) return '';
   const cols = [['dose', 'Previsto'], ['rest', 'Recup.'], ['result', 'Resultado'], ['weight', 'Carga'], ['dist', 'Distancia'], ['time', 'Tiempo'], ['pace', 'Ritmo'], ['hr', 'FC']].filter(([k]) => out.some((r) => r[k] !== '' && r[k] != null));
-  return `<table class="bt st"><thead><tr><th>Ejercicio</th>${cols.map(([, l]) => `<th>${l}</th>`).join('')}</tr></thead><tbody>${out.map((r) => `<tr class="${r.extra ? 'dim' : ''}"><td><b>${esc(r.name)}</b>${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</td>${cols.map(([k]) => `<td${k === 'result' && r.fromWatch ? ' class="watch-v" title="Dato del reloj"' : ''}>${esc(String(r[k] ?? ''))}</td>`).join('')}</tr>`).join('')}</tbody></table>
-   ${g && out.some((r) => r.fromWatch) ? '<p class="foot">En azul, datos del reloj. Tus resultados anotados mandan sobre los del reloj.</p>' : ''}`;
+  return `<table class="bt st"><thead><tr><th>Ejercicio</th>${cols.map(([, l]) => `<th>${l}</th>`).join('')}</tr></thead><tbody>${out.map((r) => `<tr class="${r.extra ? 'dim' : ''}"><td><b>${esc(r.name)}</b>${r.sub ? `<small>${esc(r.sub)}</small>` : ''}</td>${cols.map(([k]) => k === 'result' && r.off != null ? `<td class="watch-off" title="El reloj contó ${esc(r.result)}; previsto ${r.off}. Si hiciste ${r.off}, anótalo en Editar.">${esc(r.result)} <small>reloj, previsto ${r.off}</small></td>` : `<td${k === 'result' && r.fromWatch ? ' class="watch-v" title="Dato del reloj"' : ''}>${esc(String(r[k] ?? ''))}</td>`).join('')}</tr>`).join('')}</tbody></table>
+   ${g && out.some((r) => r.fromWatch) ? `<p class="foot">En azul, datos del reloj. Tus resultados anotados mandan sobre los del reloj.${out.some((r) => r.off != null) ? ' En naranja, donde el reloj no coincide con lo previsto: anota tu dato real en Editar.' : ''}</p>` : ''}`;
 }
 
 async function sessionDetail(s, aid) {
