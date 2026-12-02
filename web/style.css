@@ -324,3 +324,5 @@ dialog::backdrop{background:rgba(0,0,0,.72)}
 .block details{margin-top:8px}
 @media (max-width:520px){.sb-head,.sb > summary{grid-template-columns:minmax(96px,1.3fr) minmax(56px,.8fr) 14px minmax(48px,1fr) 52px;gap:8px}.huge{font-size:64px}.board{align-items:flex-start;flex-direction:column}.board-side{justify-items:start;text-align:left}}
 @media (min-width:901px){.tabbar::before{content:'Sensei';letter-spacing:.01em}}
+.a-state{gap:6px 14px}.a-state > span.muted{font-size:13px}
+.mini-bars{height:22px;gap:3px}.mini-bars i{border-radius:1px;opacity:1}
