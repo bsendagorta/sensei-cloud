@@ -1145,7 +1145,7 @@ const ACTIONS = {
   },
   async newSession({ date }) { const aid = mode() === 'athlete' ? selfId() : S.view === 'athlete' ? S.aid : athletes[0]?.id; if (!aid) throw Error('Primero añade un deportista.'); await sessionDialog({ date, status: 'planned', type: 'strength_training', blocks: [] }, aid); },
   async aiReview({ aid }) {
-    const a = athletes.find((x) => x.id === aid), box = $('.ai-card .c-act');
+    const a = athletes.find((x) => x.id === aid), box = $('.ai-card .ai-foot') ?? $('.ai-card .c-act');
     if (box) box.innerHTML = '<p class="muted">Analizando con Claude… (unos 30 segundos)</p>';
     try { const D = await athleteData(a); const r = await db.review(aid, { context: reviewContext(a, D), today: todayISO() }); toast('Análisis actualizado'); }
     catch (e) { toast(/401|x-api-key/.test(e.message) ? 'La clave de Claude no es válida.' : e.message); }

@@ -1,5 +1,5 @@
 // Guarda la app (no los datos) para que abra al instante y sin cobertura. Los datos siempre vienen de la nube.
-const CACHE = 'sensei-v68';
+const CACHE = 'sensei-v69';
 const SHELL = ['./', './index.html', './tokens.css', './style.css', './app.js', './core.js', './engine.js', './twin.js', './estudio.html', './estudio.js', './data.js', './muscles.js', './conoce.js', './config.js', './manifest.webmanifest', './icons/icon-192.png', './icons/apple-touch-icon.png'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
