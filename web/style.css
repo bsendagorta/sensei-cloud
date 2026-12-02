@@ -599,3 +599,8 @@ dialog{background:var(--surface);border:0}
 .dotc{flex:0 0 auto;width:9px;height:9px;border-radius:50%;margin-top:6px;background:var(--text-3)}.dotc.ok{background:var(--go)}.dotc.warn{background:var(--warn)}.dotc.no{background:var(--stop)}
 .ai-foot{display:flex;justify-content:space-between;align-items:center;gap:10px}.ai-foot small{color:var(--text-3);font-size:11.5px}
 .ghost-btn{background:transparent;border:1px solid var(--line)}
+.ai-card{grid-template-columns:minmax(0,1fr)}
+.ai-card > *{min-width:0}
+.t-v{white-space:normal;text-align:right}
+.ai-tests summary{align-items:flex-start}
+.chip,.ai-next p,.ai-sum,.ai-sess small{overflow-wrap:anywhere}
