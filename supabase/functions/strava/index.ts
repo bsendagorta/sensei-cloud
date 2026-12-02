@@ -54,15 +54,18 @@ const hm = (t?: string | null) => { const m = /(\d{2}):(\d{2})/.exec(t ?? ''); r
 async function sync(aid: string) {
   const s = await token(aid); if (!s) throw Error('Strava no está conectado.');
   const { data: last } = await admin.from('strava_activities').select('date').eq('athlete_id', aid).order('date', { ascending: false }).limit(1);
-  const since = last?.[0]?.date ? Date.parse(last[0].date + 'T00:00:00Z') / 1000 - 86400 : 0;
+  const full = !s.history_done; // la primera vez (o si aún no se completó) se baja todo el historial
+  const since = !full && last?.[0]?.date ? Date.parse(last[0].date + 'T00:00:00Z') / 1000 - 86400 : 0;
+  let complete = true;
   const acts: any[] = [];
   for (let page = 1; page <= 50; page++) {
     const r = await fetch(`https://www.strava.com/api/v3/athlete/activities?after=${Math.floor(since)}&per_page=200&page=${page}`, { headers: { Authorization: `Bearer ${s.access_token}` } });
-    if (r.status === 429) break; // límite de Strava: lo que falte entra en la próxima sincronización
+    if (r.status === 429) { complete = false; break; } // límite de Strava: lo que falte entra en la próxima sincronización
     if (!r.ok) throw Error(`Strava respondió ${r.status}.`);
     const xs = await r.json(); acts.push(...xs); if (xs.length < 200) break;
   }
-  if (!acts.length) return 0;
+  const markDone = async () => { if (full && complete) { const { data } = await admin.from('integrations').select('strava').eq('athlete_id', aid).maybeSingle(); if (data?.strava) await admin.from('integrations').update({ strava: { ...data.strava, history_done: true } }).eq('athlete_id', aid); } };
+  if (!acts.length) { await markDone(); return 0; }
   const dates = [...new Set(acts.map((a) => a.start_date_local.slice(0, 10)))], gs: any[] = [];
   for (let i = 0; i < dates.length; i += 150) {
     const { data } = await admin.from('garmin_activities').select('id,date,time:data->>time').eq('athlete_id', aid).in('date', dates.slice(i, i + 150));
@@ -77,6 +80,7 @@ async function sync(aid: string) {
   const byGarmin = new Map(rows.filter((r) => r.data.garmin_id).map((r) => [r.data.garmin_id, r.id]));
   const { data: open } = await admin.from('sessions').select('id,garmin_id').eq('athlete_id', aid).not('garmin_id', 'is', null).is('strava_id', null);
   for (const x of open ?? []) if (byGarmin.has(x.garmin_id)) await admin.from('sessions').update({ strava_id: byGarmin.get(x.garmin_id) }).eq('id', x.id);
+  await markDone();
   return rows.length;
 }
 
